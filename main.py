@@ -4,7 +4,8 @@ from fastapi import FastAPI, UploadFile, File
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
-import sqlite3
+from dotenv import load_dotenv
+import psycopg2
 import os
 import json
 import uuid
@@ -15,6 +16,9 @@ from document_processor import extract_text_from_pdf, chunk_text
 from rag_engine import build_vector_store, multi_query_search
 from llm_extractor import extract_action_plan
 
+# Load environment variables from .env
+load_dotenv()
+
 app = FastAPI(title="JurisExtract API")
 
 # --- Create uploads folder and serve it to the web ---
@@ -24,43 +28,49 @@ app.mount("/uploads", StaticFiles(directory="uploads"), name="uploads")
 # Allow the frontend to talk to this API
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"], 
+    allow_origins=["*"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-# --- Database Setup (SQLite) ---
-DB_FILE = "juris_extract.db"
+# --- Database Setup (PostgreSQL) ---
+DATABASE_URL = os.getenv("DATABASE_URL")
+
+def get_db_connection():
+    if not DATABASE_URL:
+        raise ValueError("DATABASE_URL is not set in environment variables.")
+    return psycopg2.connect(DATABASE_URL)
 
 def init_db():
-    """Creates the necessary tables if they don't exist."""
-    conn = sqlite3.connect(DB_FILE)
-    cursor = conn.cursor()
-    cursor.execute('''
-        CREATE TABLE IF NOT EXISTS cases (
-            id TEXT PRIMARY KEY,
-            filename TEXT,
-            summary TEXT,
-            status TEXT DEFAULT 'pending_review'
-        )
-    ''')
-    cursor.execute('''
-        CREATE TABLE IF NOT EXISTS action_items (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            case_id TEXT,
-            action_type TEXT,  -- <--- NEW FIELD FOR GAP 2
-            compliance_action TEXT,
-            responsible_department TEXT,
-            timeline_days TEXT,
-            confidence_score INTEGER,
-            verbatim_source_quote TEXT,
-            status TEXT DEFAULT 'pending_review',
-            FOREIGN KEY(case_id) REFERENCES cases(id)
-        )
-    ''')
-    conn.commit()
-    conn.close()
+    """Creates the necessary tables in PostgreSQL if they don't exist."""
+    conn = get_db_connection()
+    try:
+        with conn.cursor() as cursor:
+            cursor.execute('''
+                CREATE TABLE IF NOT EXISTS cases (
+                    id TEXT PRIMARY KEY,
+                    filename TEXT,
+                    summary TEXT,
+                    status TEXT DEFAULT 'pending_review'
+                )
+            ''')
+            cursor.execute('''
+                CREATE TABLE IF NOT EXISTS action_items (
+                    id SERIAL PRIMARY KEY,
+                    case_id TEXT REFERENCES cases(id) ON DELETE CASCADE,
+                    action_type TEXT,
+                    compliance_action TEXT,
+                    responsible_department TEXT,
+                    timeline_days TEXT,
+                    confidence_score INTEGER,
+                    verbatim_source_quote TEXT,
+                    status TEXT DEFAULT 'pending_review'
+                )
+            ''')
+        conn.commit()
+    finally:
+        conn.close()
 
 # Run initialization on startup
 init_db()
@@ -69,7 +79,7 @@ init_db()
 @app.post("/upload-judgment/")
 async def upload_judgment(file: UploadFile = File(...)):
     print(f"Received file: {file.filename}")
-    
+
     # Save the uploaded file permanently into the uploads folder
     temp_file_path = f"uploads/{file.filename}"
     with open(temp_file_path, "wb") as buffer:
@@ -79,42 +89,44 @@ async def upload_judgment(file: UploadFile = File(...)):
         print("Extracting text and chunking...")
         raw_text = extract_text_from_pdf(temp_file_path)
         my_chunks = chunk_text(raw_text, chunk_size_words=200, overlap_words=30)
-        
+
         print("Building local Vector DB and searching...")
         case_id = str(uuid.uuid4())
         safe_collection_name = f"case_{case_id.replace('-', '')}"
-        
+
         my_collection = build_vector_store(my_chunks, collection_name=safe_collection_name)
         final_context = multi_query_search(my_collection, top_k=3)
-        
-        print("Generating Action Plan via Groq...")
+
+        print("Generating Action Plan...")
         action_plan_json = extract_action_plan(final_context)
-        
-        conn = sqlite3.connect(DB_FILE)
-        cursor = conn.cursor()
-        
-        # Save the main case
-        cursor.execute("INSERT INTO cases (id, filename, summary) VALUES (?, ?, ?)", 
-                       (case_id, file.filename, action_plan_json.case_summary))
-        
-        # Save the action items (NOW INCLUDES ACTION_TYPE)
-        for item in action_plan_json.action_items:
-            cursor.execute('''
-                INSERT INTO action_items 
-                (case_id, action_type, compliance_action, responsible_department, timeline_days, confidence_score, verbatim_source_quote) 
-                VALUES (?, ?, ?, ?, ?, ?, ?)
-            ''', (
-                case_id, 
-                item.action_type,  
-                item.compliance_action, 
-                item.responsible_department, 
-                item.timeline_days, 
-                item.confidence_score, 
-                item.verbatim_source_quote
-            ))
-            
-        conn.commit()
-        conn.close()
+
+        conn = get_db_connection()
+        try:
+            with conn.cursor() as cursor:
+                # Save the main case
+                cursor.execute(
+                    "INSERT INTO cases (id, filename, summary) VALUES (%s, %s, %s)",
+                    (case_id, file.filename, action_plan_json.case_summary)
+                )
+
+                # Save the action items
+                for item in action_plan_json.action_items:
+                    cursor.execute('''
+                        INSERT INTO action_items 
+                        (case_id, action_type, compliance_action, responsible_department, timeline_days, confidence_score, verbatim_source_quote) 
+                        VALUES (%s, %s, %s, %s, %s, %s, %s)
+                    ''', (
+                        case_id,
+                        item.action_type,
+                        item.compliance_action,
+                        item.responsible_department,
+                        item.timeline_days,
+                        item.confidence_score,
+                        item.verbatim_source_quote
+                    ))
+            conn.commit()
+        finally:
+            conn.close()
 
         print(f"Successfully processed {file.filename} and saved to DB.")
 
@@ -138,33 +150,34 @@ class VerifyPayload(BaseModel):
 async def verify_case(case_id: str, payload: VerifyPayload):
     """Syncs the final human-verified items to the database."""
     try:
-        conn = sqlite3.connect(DB_FILE)
-        cursor = conn.cursor()
-        
-        # 1. Mark the main case as verified
-        cursor.execute("UPDATE cases SET status = 'verified' WHERE id = ?", (case_id,))
-        
-        # 2. Delete all the old drafted items for this case
-        cursor.execute("DELETE FROM action_items WHERE case_id = ?", (case_id,))
-        
-        # 3. Re-insert only the ones the user kept (NOW INCLUDES ACTION_TYPE)
-        for item in payload.final_items:
-            cursor.execute('''
-                INSERT INTO action_items 
-                (case_id, action_type, compliance_action, responsible_department, timeline_days, confidence_score, verbatim_source_quote, status) 
-                VALUES (?, ?, ?, ?, ?, ?, ?, 'verified')
-            ''', (
-                case_id, 
-                item.get("action_type"), 
-                item.get("compliance_action"), 
-                item.get("responsible_department"), 
-                item.get("timeline_days"), 
-                item.get("confidence_score"), 
-                item.get("verbatim_source_quote")
-            ))
-            
-        conn.commit()
-        conn.close()
+        conn = get_db_connection()
+        try:
+            with conn.cursor() as cursor:
+                # 1. Mark the main case as verified
+                cursor.execute("UPDATE cases SET status = 'verified' WHERE id = %s", (case_id,))
+
+                # 2. Delete all the old drafted items for this case
+                cursor.execute("DELETE FROM action_items WHERE case_id = %s", (case_id,))
+
+                # 3. Re-insert only the ones the user kept
+                for item in payload.final_items:
+                    cursor.execute('''
+                        INSERT INTO action_items 
+                        (case_id, action_type, compliance_action, responsible_department, timeline_days, confidence_score, verbatim_source_quote, status) 
+                        VALUES (%s, %s, %s, %s, %s, %s, %s, 'verified')
+                    ''', (
+                        case_id,
+                        item.get("action_type"),
+                        item.get("compliance_action"),
+                        item.get("responsible_department"),
+                        item.get("timeline_days"),
+                        item.get("confidence_score"),
+                        item.get("verbatim_source_quote")
+                    ))
+            conn.commit()
+        finally:
+            conn.close()
+
         return {"status": "success"}
     except Exception as e:
         print(f"Error saving verification: {e}")
@@ -175,34 +188,35 @@ async def verify_case(case_id: str, payload: VerifyPayload):
 def get_dashboard_data():
     """Fetches all verified action items for the Executive Dashboard."""
     try:
-        conn = sqlite3.connect(DB_FILE)
-        cursor = conn.cursor()
-        
-        # Fetch verified items and join with cases to get the filename
-        cursor.execute('''
-            SELECT 
-                a.id, a.action_type, a.compliance_action, a.responsible_department, 
-                a.timeline_days, a.confidence_score, c.filename 
-            FROM action_items a
-            JOIN cases c ON a.case_id = c.id
-            WHERE a.status = 'verified'
-        ''')
-        rows = cursor.fetchall()
-        conn.close()
+        conn = get_db_connection()
+        try:
+            with conn.cursor() as cursor:
+                # Fetch verified items and join with cases to get the filename
+                cursor.execute('''
+                    SELECT 
+                        a.id, a.action_type, a.compliance_action, a.responsible_department, 
+                        a.timeline_days, a.confidence_score, c.filename 
+                    FROM action_items a
+                    JOIN cases c ON a.case_id = c.id
+                    WHERE a.status = 'verified'
+                ''')
+                rows = cursor.fetchall()
+        finally:
+            conn.close()
 
         # Format the SQL rows into a clean flat JSON list for React
         items = []
         for row in rows:
             items.append({
                 "id": row[0],
-                "action_type": row[1], 
+                "action_type": row[1],
                 "compliance_action": row[2],
                 "responsible_department": row[3],
                 "timeline_days": row[4],
                 "confidence_score": row[5],
                 "filename": row[6]
             })
-            
+
         return {"status": "success", "data": items}
     except Exception as e:
         print(f"Dashboard Error: {e}")
@@ -234,12 +248,12 @@ def translate_text(payload: TranslateRequest):
                 input=text,
                 source_language_code="en-IN",
                 target_language_code=payload.target_language,
-                model="sarvam-translate:v1" # Their latest enterprise translation model
+                model="sarvam-translate:v1"  # Their latest enterprise translation model
             )
             translated_texts.append(response.translated_text)
-            
+
         return {"status": "success", "translations": translated_texts}
-        
+
     except ApiError as e:
         print(f"Sarvam API Error {e.status_code}: {e.body}")
         return {"status": "error", "message": str(e.body)}

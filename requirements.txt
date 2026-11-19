@@ -16,3 +16,6 @@ sarvamai==0.1.0      # Official Indic language translation SDK
 google-genai         #Google genai for doc processing
 python-dotenv
 instructor
+
+#Databases
+psycopg2-binary==2.9.9
