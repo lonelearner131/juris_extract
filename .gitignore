@@ -12,5 +12,6 @@ uploads/
 .next/
 out/
 node_modules/
+public/pdf.worker.min.mjs
 .vercel/
 npm-debug.log*
