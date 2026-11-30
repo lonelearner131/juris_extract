@@ -1,17 +1,19 @@
-from sarvamai import SarvamAI
-from sarvamai.core.api_error import ApiError
-from fastapi import FastAPI, UploadFile, File
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
-from dotenv import load_dotenv
-import psycopg2
+from contextlib import asynccontextmanager
 import os
-import json
+import re
 import uuid
 from typing import List, Dict, Any
 
+from dotenv import load_dotenv
+from fastapi import FastAPI, UploadFile, File, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+from sarvamai import SarvamAI
+from sarvamai.core.api_error import ApiError
+
 # Import our pipeline functions
+from db import get_db_connection, init_db
 from document_processor import extract_text_from_pdf, chunk_text
 from rag_engine import build_vector_store, multi_query_search
 from llm_extractor import extract_action_plan
@@ -19,71 +21,54 @@ from llm_extractor import extract_action_plan
 # Load environment variables from .env
 load_dotenv()
 
-app = FastAPI(title="JurisExtract API")
 
-# --- Create uploads folder and serve it to the web ---
-os.makedirs("uploads", exist_ok=True)
-app.mount("/uploads", StaticFiles(directory="uploads"), name="uploads")
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    init_db()
+    yield
 
-# Allow the frontend to talk to this API
+
+app = FastAPI(title="JurisExtract API", lifespan=lifespan)
+
+# --- Create uploads folder and serve it safely ---
+UPLOAD_DIR = os.getenv("UPLOAD_DIR", "uploads")
+os.makedirs(UPLOAD_DIR, exist_ok=True)
+app.mount("/uploads", StaticFiles(directory=UPLOAD_DIR), name="uploads")
+
+# Explicit CORS origins (never wildcard with allow_credentials=True)
+raw_origins = os.getenv(
+    "ALLOWED_ORIGINS",
+    "http://localhost:3000,http://127.0.0.1:3000",
+)
+allowed_origins = [o.strip() for o in raw_origins.split(",") if o.strip()]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=allowed_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-# --- Database Setup (PostgreSQL) ---
-DATABASE_URL = os.getenv("DATABASE_URL")
 
-def get_db_connection():
-    if not DATABASE_URL:
-        raise ValueError("DATABASE_URL is not set in environment variables.")
-    return psycopg2.connect(DATABASE_URL)
-
-def init_db():
-    """Creates the necessary tables in PostgreSQL if they don't exist."""
-    conn = get_db_connection()
-    try:
-        with conn.cursor() as cursor:
-            cursor.execute('''
-                CREATE TABLE IF NOT EXISTS cases (
-                    id TEXT PRIMARY KEY,
-                    filename TEXT,
-                    summary TEXT,
-                    status TEXT DEFAULT 'pending_review'
-                )
-            ''')
-            cursor.execute('''
-                CREATE TABLE IF NOT EXISTS action_items (
-                    id SERIAL PRIMARY KEY,
-                    case_id TEXT REFERENCES cases(id) ON DELETE CASCADE,
-                    action_type TEXT,
-                    compliance_action TEXT,
-                    responsible_department TEXT,
-                    timeline_days TEXT,
-                    confidence_score INTEGER,
-                    verbatim_source_quote TEXT,
-                    status TEXT DEFAULT 'pending_review'
-                )
-            ''')
-        conn.commit()
-    finally:
-        conn.close()
-
-# Run initialization on startup
-init_db()
+def sanitize_filename(filename: str) -> str:
+    """Normalizes uploaded filename to prevent path traversal and collisions."""
+    base = os.path.basename(filename or "judgment.pdf")
+    cleaned = re.sub(r"[^A-Za-z0-9._-]+", "_", base).strip("._")
+    return cleaned or "judgment.pdf"
 
 # --- The Core API Endpoint ---
 @app.post("/upload-judgment/")
 async def upload_judgment(file: UploadFile = File(...)):
     print(f"Received file: {file.filename}")
+    case_id = str(uuid.uuid4())
+    safe_name = sanitize_filename(file.filename or "judgment.pdf")
+    storage_key = f"{case_id}_{safe_name}"
+    temp_file_path = os.path.join(UPLOAD_DIR, storage_key)
 
-    # Save the uploaded file permanently into the uploads folder
-    temp_file_path = f"uploads/{file.filename}"
+    pdf_bytes = await file.read()
     with open(temp_file_path, "wb") as buffer:
-        buffer.write(await file.read())
+        buffer.write(pdf_bytes)
 
     try:
         print("Extracting text and chunking...")
@@ -91,7 +76,6 @@ async def upload_judgment(file: UploadFile = File(...)):
         my_chunks = chunk_text(raw_text, chunk_size_words=200, overlap_words=30)
 
         print("Building local Vector DB and searching...")
-        case_id = str(uuid.uuid4())
         safe_collection_name = f"case_{case_id.replace('-', '')}"
 
         my_collection = build_vector_store(my_chunks, collection_name=safe_collection_name)
@@ -103,43 +87,61 @@ async def upload_judgment(file: UploadFile = File(...)):
         conn = get_db_connection()
         try:
             with conn.cursor() as cursor:
-                # Save the main case
                 cursor.execute(
-                    "INSERT INTO cases (id, filename, summary) VALUES (%s, %s, %s)",
-                    (case_id, file.filename, action_plan_json.case_summary)
+                    '''
+                    INSERT INTO cases (
+                        id, filename, storage_key, pdf_data,
+                        case_title, date_of_order, parties_involved, summary, status
+                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'pending_review')
+                    ''',
+                    (
+                        case_id,
+                        safe_name,
+                        storage_key,
+                        pdf_bytes,
+                        action_plan_json.case_title,
+                        action_plan_json.date_of_order,
+                        action_plan_json.parties_involved,
+                        action_plan_json.case_summary,
+                    ),
                 )
 
-                # Save the action items
                 for item in action_plan_json.action_items:
-                    cursor.execute('''
-                        INSERT INTO action_items 
-                        (case_id, action_type, compliance_action, responsible_department, timeline_days, confidence_score, verbatim_source_quote) 
-                        VALUES (%s, %s, %s, %s, %s, %s, %s)
-                    ''', (
-                        case_id,
-                        item.action_type,
-                        item.compliance_action,
-                        item.responsible_department,
-                        item.timeline_days,
-                        item.confidence_score,
-                        item.verbatim_source_quote
-                    ))
+                    cursor.execute(
+                        '''
+                        INSERT INTO action_items (
+                            case_id, action_type, compliance_action, responsible_department,
+                            timeline_days, confidence_score, verbatim_source_quote, page_number, status
+                        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'pending_review')
+                        ''',
+                        (
+                            case_id,
+                            item.action_type,
+                            item.compliance_action,
+                            item.responsible_department,
+                            item.timeline_days,
+                            item.confidence_score,
+                            item.verbatim_source_quote,
+                            getattr(item, "page_number", 1),
+                        ),
+                    )
             conn.commit()
         finally:
             conn.close()
 
-        print(f"Successfully processed {file.filename} and saved to DB.")
+        print(f"Successfully processed {safe_name} and saved to DB.")
 
         return {
             "status": "success",
             "case_id": case_id,
-            "filename": file.filename,
-            "data": action_plan_json.model_dump()
+            "filename": safe_name,
+            "storage_key": storage_key,
+            "data": action_plan_json.model_dump(),
         }
 
     except Exception as e:
         print(f"Error during processing: {e}")
-        return {"status": "error", "message": str(e)}
+        raise HTTPException(status_code=500, detail=str(e))
 
 # --- Define the Payload Schema for Verification ---
 class VerifyPayload(BaseModel):
