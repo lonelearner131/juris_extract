@@ -51,7 +51,7 @@
    - Chunks pages into 200-word segments with 30-word overlap and `[Page N]` metadata (`{"page_number": int, "chunk_index": int}` in ChromaDB).
    - Executes 3 targeted semantic searches (directives/orders, timelines/limitation periods, responsible departments/nodal officers) and deduplicates retrieved chunks.
 3. **Structured LLM Extraction (Gemini Primary / Groq Fallback):**
-   - Primary extraction via **Google Gemini** (`gemini-2.5-flash` with strict JSON schema / `instructor` Pydantic validation), with automatic fallback to **Groq Llama-3** (`llama-3.3-70b-versatile`) if configured.
+   - Primary extraction via **Google Gemini** (`gemini-3.5-flash` / `gemini-3.5-flash-lite` with strict JSON schema / `instructor` Pydantic validation), with optional fallback to **Groq** when `ENABLE_GROQ_FALLBACK=true`.
 4. **Explainable AI — Source Highlight Engine (`src/components/PdfHighlightViewer.tsx`):**
    - Client-side `pdfjs-dist` viewer jumps to `page_number`, locates `verbatim_source_quote` via normalized & fuzzy sliding-window matching, and renders amber-orange highlights (`rgba(243, 128, 32, 0.30)` with `#F38020` left indicator).
 5. **Human-in-the-Loop (HITL) Verification Gateway (`/review/[caseId]`):**

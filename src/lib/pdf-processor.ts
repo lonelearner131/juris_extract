@@ -1,13 +1,12 @@
 import { GoogleGenAI } from "@google/genai";
 import { extractText } from "unpdf";
+import { getGeminiCandidateModels } from "./llm-extractor";
 
 export interface ExtractedPage {
   pageNumber: number;
   text: string;
   ocrUsed: boolean;
 }
-
-const DEFAULT_GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-2.5-flash";
 
 async function ocrPdfWithGemini(pdfBuffer: Buffer): Promise<ExtractedPage[]> {
   const apiKey = process.env.GEMINI_API_KEY;
@@ -18,34 +17,48 @@ async function ocrPdfWithGemini(pdfBuffer: Buffer): Promise<ExtractedPage[]> {
   }
 
   const ai = new GoogleGenAI({ apiKey });
-  const response = await ai.models.generateContent({
-    model: DEFAULT_GEMINI_MODEL,
-    contents: [
-      {
-        role: "user",
-        parts: [
+  const candidates = getGeminiCandidateModels();
+  let rawText = "";
+  let lastErr: unknown;
+
+  for (const model of candidates) {
+    try {
+      const response = await ai.models.generateContent({
+        model,
+        contents: [
           {
-            inlineData: {
-              mimeType: "application/pdf",
-              data: pdfBuffer.toString("base64"),
-            },
-          },
-          {
-            text: [
-              "Transcribe all text from this scanned Indian court judgment PDF verbatim.",
-              "Preserve exact spelling, legal citations, section numbers, department names, and timelines.",
-              "Start every page with an exact marker on its own line: === PAGE N === (where N is the 1-indexed page number).",
-              "Do not summarize or omit any directives.",
-            ].join(" "),
+            role: "user",
+            parts: [
+              {
+                inlineData: {
+                  mimeType: "application/pdf",
+                  data: pdfBuffer.toString("base64"),
+                },
+              },
+              {
+                text: [
+                  "Transcribe all text from this scanned Indian court judgment PDF verbatim.",
+                  "Preserve exact spelling, legal citations, section numbers, department names, and timelines.",
+                  "Start every page with an exact marker on its own line: === PAGE N === (where N is the 1-indexed page number).",
+                  "Do not summarize or omit any directives.",
+                ].join(" "),
+              },
+            ],
           },
         ],
-      },
-    ],
-    config: { temperature: 0.1 },
-  });
+        config: { temperature: 0.1 },
+      });
+      rawText = (response.text || "").trim();
+      if (rawText) break;
+    } catch (err) {
+      lastErr = err;
+    }
+  }
 
-  const rawText = (response.text || "").trim();
-  if (!rawText) return [];
+  if (!rawText) {
+    if (lastErr instanceof Error) throw lastErr;
+    return [];
+  }
 
   const pageBlocks = rawText.split(/===\s*PAGE\s+(\d+)\s*===/i);
   if (pageBlocks.length <= 1) {

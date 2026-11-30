@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { GoogleGenAI, Type } from "@google/genai";
 import { ensureSchema, getPool } from "./db";
 import { LANGUAGE_MAP } from "./languages";
+import { getGeminiCandidateModels } from "./llm-extractor";
 
 export interface TranslateInputItem {
   item_id?: number | null;
@@ -74,44 +75,53 @@ async function translateBatchViaGemini(
     throw new Error("GEMINI_API_KEY not configured for translation fallback");
   }
 
-  const model = process.env.GEMINI_MODEL || "gemini-2.5-flash";
   const ai = new GoogleGenAI({ apiKey });
+  const candidates = getGeminiCandidateModels();
+  let lastErr: unknown;
 
-  const response = await ai.models.generateContent({
-    model,
-    contents: [
-      {
-        role: "user",
-        parts: [
+  for (const model of candidates) {
+    try {
+      const response = await ai.models.generateContent({
+        model,
+        contents: [
           {
-            text: `Translate the following ${texts.length} Indian legal/administrative compliance strings from English to ${languageName} (${languageCode}). Return a JSON object with a "translations" array containing exactly ${texts.length} strings in the exact same order.\n\nINPUT:\n${JSON.stringify(texts)}`,
+            role: "user",
+            parts: [
+              {
+                text: `Translate the following ${texts.length} Indian legal/administrative compliance strings from English to ${languageName} (${languageCode}). Return a JSON object with a "translations" array containing exactly ${texts.length} strings in the exact same order.\n\nINPUT:\n${JSON.stringify(texts)}`,
+              },
+            ],
           },
         ],
-      },
-    ],
-    config: {
-      temperature: 0.1,
-      responseMimeType: "application/json",
-      responseSchema: {
-        type: Type.OBJECT,
-        properties: {
-          translations: {
-            type: Type.ARRAY,
-            items: { type: Type.STRING },
+        config: {
+          temperature: 0.1,
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              translations: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+              },
+            },
+            required: ["translations"],
           },
         },
-        required: ["translations"],
-      },
-    },
-  });
+      });
 
-  const parsed = JSON.parse((response.text || "{}").trim()) as {
-    translations?: string[];
-  };
-  if (!Array.isArray(parsed.translations) || parsed.translations.length !== texts.length) {
-    throw new Error("Gemini translation count mismatch");
+      const parsed = JSON.parse((response.text || "{}").trim()) as {
+        translations?: string[];
+      };
+      if (!Array.isArray(parsed.translations) || parsed.translations.length !== texts.length) {
+        throw new Error("Gemini translation count mismatch");
+      }
+      return { translations: parsed.translations, provider: `gemini:${model}` };
+    } catch (err) {
+      lastErr = err;
+    }
   }
-  return { translations: parsed.translations, provider: `gemini:${model}` };
+
+  throw lastErr instanceof Error ? lastErr : new Error("Gemini translation failed.");
 }
 
 export async function translateItemsServerless(

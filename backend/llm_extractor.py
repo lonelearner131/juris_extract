@@ -10,8 +10,22 @@ from pydantic import BaseModel, Field
 
 load_dotenv()
 
-DEFAULT_GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+DEFAULT_GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash")
 DEFAULT_GROQ_MODEL = os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile")
+GEMINI_CANDIDATE_MODELS = [
+    m
+    for m in dict.fromkeys(
+        [
+            DEFAULT_GEMINI_MODEL,
+            "gemini-3.5-flash",
+            "gemini-3.5-flash-lite",
+            "gemini-3.7-flash",
+            "gemini-3.8-flash",
+            "gemini-flash-latest",
+        ]
+    )
+    if m
+]
 
 
 class ActionItem(BaseModel):
@@ -66,13 +80,8 @@ def _extract_with_gemini(retrieved_context: str) -> Tuple[ActionPlan, str]:
     raw_client = genai.Client(api_key=api_key)
     client = instructor.from_genai(raw_client, mode=instructor.Mode.GENAI_STRUCTURED_OUTPUTS)
 
-    candidate_models = []
-    for m in [DEFAULT_GEMINI_MODEL, "gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.5-flash-lite"]:
-        if m and m not in candidate_models:
-            candidate_models.append(m)
-
-    last_error: Optional[Exception] = None
-    for model_name in candidate_models:
+    errors: List[str] = []
+    for model_name in GEMINI_CANDIDATE_MODELS:
         try:
             plan = client.chat.completions.create(
                 model=model_name,
@@ -88,9 +97,9 @@ def _extract_with_gemini(retrieved_context: str) -> Tuple[ActionPlan, str]:
             )
             return plan, f"gemini:{model_name}"
         except Exception as exc:
-            last_error = exc
+            errors.append(f"{model_name}: {exc}")
 
-    raise RuntimeError(f"Gemini extraction failed: {last_error}")
+    raise RuntimeError(f"Gemini extraction failed: {' | '.join(errors)}")
 
 
 def _extract_with_groq(retrieved_context: str) -> Tuple[ActionPlan, str]:
@@ -119,12 +128,12 @@ def _extract_with_groq(retrieved_context: str) -> Tuple[ActionPlan, str]:
 def extract_action_plan_with_meta(retrieved_context: str) -> Tuple[ActionPlan, str]:
     """
     Primary extraction via Google Gemini structured outputs.
-    Falls back to Groq Llama-3 only if Gemini is unavailable or rate-limited.
+    Falls back to Groq only when ENABLE_GROQ_FALLBACK=true and GROQ_API_KEY is set.
     """
     try:
         return _extract_with_gemini(retrieved_context)
     except Exception as gemini_err:
-        if os.getenv("GROQ_API_KEY"):
+        if os.getenv("ENABLE_GROQ_FALLBACK", "").lower() == "true" and os.getenv("GROQ_API_KEY"):
             print(f"Gemini failed ({gemini_err}); falling back to Groq...")
             return _extract_with_groq(retrieved_context)
         raise gemini_err
@@ -160,22 +169,23 @@ def translate_batch_with_llm(
 
     api_key = os.getenv("GEMINI_API_KEY")
     if api_key:
-        try:
-            raw_client = genai.Client(api_key=api_key)
-            client = instructor.from_genai(raw_client, mode=instructor.Mode.GENAI_STRUCTURED_OUTPUTS)
-            result = client.chat.completions.create(
-                model=DEFAULT_GEMINI_MODEL,
-                response_model=TranslationList,
-                messages=[{"role": "user", "content": prompt}],
-                config=types.GenerateContentConfig(temperature=0.1),
-            )
-            if len(result.translations) == len(texts):
-                return result.translations, f"gemini:{DEFAULT_GEMINI_MODEL}"
-        except Exception as exc:
-            print(f"Gemini translation fallback error: {exc}")
+        raw_client = genai.Client(api_key=api_key)
+        client = instructor.from_genai(raw_client, mode=instructor.Mode.GENAI_STRUCTURED_OUTPUTS)
+        for model_name in GEMINI_CANDIDATE_MODELS:
+            try:
+                result = client.chat.completions.create(
+                    model=model_name,
+                    response_model=TranslationList,
+                    messages=[{"role": "user", "content": prompt}],
+                    config=types.GenerateContentConfig(temperature=0.1),
+                )
+                if len(result.translations) == len(texts):
+                    return result.translations, f"gemini:{model_name}"
+            except Exception as exc:
+                print(f"Gemini translation fallback error ({model_name}): {exc}")
 
     groq_key = os.getenv("GROQ_API_KEY")
-    if groq_key:
+    if os.getenv("ENABLE_GROQ_FALLBACK", "").lower() == "true" and groq_key:
         from groq import Groq
 
         client = instructor.from_groq(Groq(api_key=groq_key), mode=instructor.Mode.JSON)

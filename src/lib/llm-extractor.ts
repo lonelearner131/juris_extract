@@ -23,6 +23,22 @@ export const ActionPlanSchema = z.object({
 
 export type ExtractedActionPlan = z.infer<typeof ActionPlanSchema>;
 
+export function getGeminiCandidateModels(): string[] {
+  const preferred = process.env.GEMINI_MODEL?.trim();
+  return Array.from(
+    new Set(
+      [
+        preferred,
+        "gemini-3.5-flash",
+        "gemini-3.5-flash-lite",
+        "gemini-3.7-flash",
+        "gemini-3.8-flash",
+        "gemini-flash-latest",
+      ].filter((m): m is string => Boolean(m)),
+    ),
+  );
+}
+
 const SYSTEM_INSTRUCTION = [
   "You are an expert Indian Legal AI Assistant working for government nodal officers.",
   "Read extracts from court judgments tagged with [Page N] markers and output strict, factual action plans.",
@@ -85,12 +101,9 @@ async function extractWithGemini(
   }
 
   const ai = new GoogleGenAI({ apiKey });
-  const preferred = process.env.GEMINI_MODEL || "gemini-2.5-flash";
-  const candidates = Array.from(
-    new Set([preferred, "gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.5-flash-lite"]),
-  );
+  const candidates = getGeminiCandidateModels();
 
-  let lastErr: unknown;
+  const errors: string[] = [];
   for (const model of candidates) {
     try {
       const response = await ai.models.generateContent({
@@ -119,11 +132,12 @@ async function extractWithGemini(
         provider: `gemini:${model}`,
       };
     } catch (err) {
-      lastErr = err;
+      const msg = err instanceof Error ? err.message : String(err);
+      errors.push(`${model}: ${msg}`);
     }
   }
 
-  throw lastErr instanceof Error ? lastErr : new Error("Gemini extraction failed.");
+  throw new Error(`Gemini extraction failed across candidates (${errors.join(" | ")})`);
 }
 
 async function extractWithGroqFallback(
@@ -177,8 +191,14 @@ export async function extractActionPlanServerless(
   try {
     return await extractWithGemini(retrievedContext);
   } catch (geminiErr) {
-    if (process.env.GROQ_API_KEY) {
-      return await extractWithGroqFallback(retrievedContext);
+    if (process.env.ENABLE_GROQ_FALLBACK === "true" && process.env.GROQ_API_KEY) {
+      try {
+        return await extractWithGroqFallback(retrievedContext);
+      } catch (groqErr) {
+        const gMsg = geminiErr instanceof Error ? geminiErr.message : String(geminiErr);
+        const qMsg = groqErr instanceof Error ? groqErr.message : String(groqErr);
+        throw new Error(`${gMsg}; ${qMsg}`);
+      }
     }
     throw geminiErr;
   }
