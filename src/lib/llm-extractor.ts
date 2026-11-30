@@ -1,6 +1,33 @@
 import { GoogleGenAI, Type } from "@google/genai";
 import { z } from "zod";
 
+export const GEMINI_MODEL = "gemini-3.5-flash";
+
+export async function withGeminiRetry<T>(
+  fn: () => Promise<T>,
+  maxAttempts = 3,
+): Promise<T> {
+  let lastErr: unknown;
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    try {
+      return await fn();
+    } catch (err) {
+      lastErr = err;
+      const msg = err instanceof Error ? err.message : String(err);
+      const isTransient =
+        msg.includes("503") ||
+        msg.includes("UNAVAILABLE") ||
+        msg.includes("429") ||
+        msg.includes("RESOURCE_EXHAUSTED");
+      if (!isTransient || attempt === maxAttempts) {
+        throw err;
+      }
+      await new Promise((r) => setTimeout(r, attempt * 1500));
+    }
+  }
+  throw lastErr;
+}
+
 export const ActionItemSchema = z.object({
   action_type: z
     .enum(["Compliance", "Appeal Consideration", "Policy Review", "Other"])
@@ -22,22 +49,6 @@ export const ActionPlanSchema = z.object({
 });
 
 export type ExtractedActionPlan = z.infer<typeof ActionPlanSchema>;
-
-export function getGeminiCandidateModels(): string[] {
-  const preferred = process.env.GEMINI_MODEL?.trim();
-  return Array.from(
-    new Set(
-      [
-        preferred,
-        "gemini-3.5-flash",
-        "gemini-3.5-flash-lite",
-        "gemini-3.7-flash",
-        "gemini-3.8-flash",
-        "gemini-flash-latest",
-      ].filter((m): m is string => Boolean(m)),
-    ),
-  );
-}
 
 const SYSTEM_INSTRUCTION = [
   "You are an expert Indian Legal AI Assistant working for government nodal officers.",
@@ -92,7 +103,7 @@ const GEMINI_RESPONSE_SCHEMA = {
   ],
 };
 
-async function extractWithGemini(
+export async function extractActionPlanServerless(
   retrievedContext: string,
 ): Promise<{ plan: ExtractedActionPlan; provider: string }> {
   const apiKey = process.env.GEMINI_API_KEY;
@@ -101,105 +112,31 @@ async function extractWithGemini(
   }
 
   const ai = new GoogleGenAI({ apiKey });
-  const candidates = getGeminiCandidateModels();
-
-  const errors: string[] = [];
-  for (const model of candidates) {
-    try {
-      const response = await ai.models.generateContent({
-        model,
-        contents: [
-          {
-            role: "user",
-            parts: [
-              {
-                text: `${SYSTEM_INSTRUCTION}\n\nExtract the action plan from this page-tagged context:\n\n${retrievedContext}`,
-              },
-            ],
-          },
-        ],
-        config: {
-          temperature: 0.1,
-          responseMimeType: "application/json",
-          responseSchema: GEMINI_RESPONSE_SCHEMA,
-        },
-      });
-
-      const raw = (response.text || "").trim();
-      const parsed = JSON.parse(raw);
-      return {
-        plan: ActionPlanSchema.parse(parsed),
-        provider: `gemini:${model}`,
-      };
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      errors.push(`${model}: ${msg}`);
-    }
-  }
-
-  throw new Error(`Gemini extraction failed across candidates (${errors.join(" | ")})`);
-}
-
-async function extractWithGroqFallback(
-  retrievedContext: string,
-): Promise<{ plan: ExtractedActionPlan; provider: string }> {
-  const groqKey = process.env.GROQ_API_KEY;
-  if (!groqKey) {
-    throw new Error("GROQ_API_KEY is not configured.");
-  }
-
-  const model = process.env.GROQ_MODEL || "llama-3.3-70b-versatile";
-  const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${groqKey}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      model,
-      temperature: 0.1,
-      response_format: { type: "json_object" },
-      messages: [
-        {
-          role: "system",
-          content: `${SYSTEM_INSTRUCTION} Return valid JSON matching keys: case_title, date_of_order, parties_involved, case_summary, action_items[].`,
-        },
+  const response = await withGeminiRetry(() =>
+    ai.models.generateContent({
+      model: GEMINI_MODEL,
+      contents: [
         {
           role: "user",
-          content: `Extract the action plan from this page-tagged context:\n\n${retrievedContext}`,
+          parts: [
+            {
+              text: `${SYSTEM_INSTRUCTION}\n\nExtract the action plan from this page-tagged context:\n\n${retrievedContext}`,
+            },
+          ],
         },
       ],
+      config: {
+        temperature: 0.1,
+        responseMimeType: "application/json",
+        responseSchema: GEMINI_RESPONSE_SCHEMA,
+      },
     }),
-  });
+  );
 
-  if (!res.ok) {
-    const body = await res.text();
-    throw new Error(`Groq fallback error (${res.status}): ${body}`);
-  }
-
-  const json = await res.json();
-  const content = json?.choices?.[0]?.message?.content || "{}";
+  const raw = (response.text || "").trim();
+  const parsed = JSON.parse(raw);
   return {
-    plan: ActionPlanSchema.parse(JSON.parse(content)),
-    provider: `groq:${model}`,
+    plan: ActionPlanSchema.parse(parsed),
+    provider: `gemini:${GEMINI_MODEL}`,
   };
-}
-
-export async function extractActionPlanServerless(
-  retrievedContext: string,
-): Promise<{ plan: ExtractedActionPlan; provider: string }> {
-  try {
-    return await extractWithGemini(retrievedContext);
-  } catch (geminiErr) {
-    if (process.env.ENABLE_GROQ_FALLBACK === "true" && process.env.GROQ_API_KEY) {
-      try {
-        return await extractWithGroqFallback(retrievedContext);
-      } catch (groqErr) {
-        const gMsg = geminiErr instanceof Error ? geminiErr.message : String(geminiErr);
-        const qMsg = groqErr instanceof Error ? groqErr.message : String(groqErr);
-        throw new Error(`${gMsg}; ${qMsg}`);
-      }
-    }
-    throw geminiErr;
-  }
 }

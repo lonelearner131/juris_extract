@@ -24,7 +24,7 @@
 | 1. PyMuPDF + Tesseract OCR    |                     | 1. unpdf + Gemini Vision OCR  |
 | 2. ChromaDB (200w / 30 ovlp)  |                     | 2. TF-IDF / Cosine 3-Query RAG|
 | 3. Structured LLM             |                     | 3. Structured LLM             |
-|    (Gemini Primary / Groq FB) |                     |    (Gemini Primary / Groq FB) |
+|    (Google Gemini 3.5 Flash)  |                     |    (Google Gemini 3.5 Flash)  |
 +-------------------------------+                     +-------------------------------+
         |                                                     |
         +--------------------------+--------------------------+
@@ -50,15 +50,15 @@
 2. **Multi-Query RAG (`backend/rag_engine.py`, `src/lib/rag.ts`):**
    - Chunks pages into 200-word segments with 30-word overlap and `[Page N]` metadata (`{"page_number": int, "chunk_index": int}` in ChromaDB).
    - Executes 3 targeted semantic searches (directives/orders, timelines/limitation periods, responsible departments/nodal officers) and deduplicates retrieved chunks.
-3. **Structured LLM Extraction (Gemini Primary / Groq Fallback):**
-   - Primary extraction via **Google Gemini** (`gemini-3.5-flash` / `gemini-3.5-flash-lite` with strict JSON schema / `instructor` Pydantic validation), with optional fallback to **Groq** when `ENABLE_GROQ_FALLBACK=true`.
+3. **Structured LLM Extraction (`gemini-3.5-flash`):**
+   - Uses **Google Gemini** (`gemini-3.5-flash`) with strict JSON schema / `instructor` Pydantic validation to extract case metadata, categorized action items, confidence scores, and exact verbatim source quotes.
 4. **Explainable AI — Source Highlight Engine (`src/components/PdfHighlightViewer.tsx`):**
    - Client-side `pdfjs-dist` viewer jumps to `page_number`, locates `verbatim_source_quote` via normalized & fuzzy sliding-window matching, and renders amber-orange highlights (`rgba(243, 128, 32, 0.30)` with `#F38020` left indicator).
 5. **Human-in-the-Loop (HITL) Verification Gateway (`/review/[caseId]`):**
    - Every upload enters PostgreSQL with `status = 'pending_review'`.
    - The Executive Dashboard strictly queries `WHERE a.status = 'verified' AND c.status = 'verified'`—guaranteeing **0% unverified data leakage**.
 6. **22 Scheduled Indian Languages Localization:**
-   - Supports all 22 Scheduled Languages (`as-IN` through `ur-IN`) plus English (`en-IN`) using **Sarvam AI** (`sarvam-translate:v1`), automatic **Gemini** fallback, and PostgreSQL `translations_cache` persistence.
+   - Supports all 22 Scheduled Languages (`as-IN` through `ur-IN`) plus English (`en-IN`) using **Sarvam AI** (`sarvam-translate:v1`), automatic **Gemini** (`gemini-3.5-flash`) fallback, and PostgreSQL `translations_cache` persistence.
 
 ---
 
@@ -81,7 +81,7 @@ juris_extract/
 │   ├── db.py                         # Idempotent PostgreSQL schema & migrations
 │   ├── document_processor.py         # PyMuPDF + Tesseract page-indexed extractor
 │   ├── rag_engine.py                 # ChromaDB persistent vector store & 3-query RAG
-│   ├── llm_extractor.py              # Gemini structured extractor + Groq fallback
+│   ├── llm_extractor.py              # Gemini 3.5 Flash structured extractor
 │   ├── languages.py                  # 22 Scheduled Languages catalog
 │   ├── requirements.txt
 │   └── Dockerfile
@@ -98,24 +98,36 @@ Copy `.env.example` to `.env.local` (for Next.js) or `.env` (for Python):
 
 | Variable | Required | Purpose |
 | :--- | :--- | :--- |
-| `DATABASE_URL` | Yes | PostgreSQL connection string (Neon / Supabase / Local) |
-| `GEMINI_API_KEY` | Yes | Primary structured extraction, Vision OCR, and translation fallback |
+| `DATABASE_URL` | Yes | PostgreSQL connection string (Neon / Supabase Pooler / Local) |
+| `GEMINI_API_KEY` | Yes | Structured extraction, Vision OCR, and translation fallback (`gemini-3.5-flash`) |
 | `SARVAM_API_KEY` | Recommended | Sarvam AI `sarvam-translate:v1` for Scheduled Indian Languages |
-| `GROQ_API_KEY` | Optional | Secondary LLM fallback (`llama-3.3-70b-versatile`) |
 | `BACKEND_API_URL` | Optional | FastAPI URL (leave unset for standalone Vercel serverless mode) |
 | `BLOB_READ_WRITE_TOKEN` | Optional | Vercel Blob token for PDFs > 4 MB on Vercel |
 | `ALLOWED_ORIGINS` | FastAPI | Comma-separated CORS origins (default `http://localhost:3000`) |
 
 ---
 
-## Local Development
+## Local Development & Deployment
 
-### 1. Run Frontend
+### 1. Run Frontend (Standalone Vercel Serverless Mode)
+
 ```bash
 npm install
 npm run dev
 ```
 
+### 2. Optional: Run Python FastAPI Backend (`backend/`)
 
+```bash
+cd backend
+pip install -r requirements.txt
+uvicorn main:app --reload --port 8000
+```
 
+Set `BACKEND_API_URL=http://127.0.0.1:8000` in `.env.local` to route Next.js API calls through the FastAPI + PyMuPDF + Tesseract + ChromaDB pipeline.
 
+### 3. Deploy to Vercel
+
+1. Push the repository to GitHub and import it in Vercel (Root Directory `.` — auto-detected as Next.js).
+2. Add `DATABASE_URL`, `GEMINI_API_KEY`, and `SARVAM_API_KEY` (plus optional `BACKEND_API_URL` / `BLOB_READ_WRITE_TOKEN`) in **Project Settings -> Environment Variables**.
+3. Deploy.

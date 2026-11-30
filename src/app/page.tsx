@@ -46,10 +46,10 @@ const PIPELINE_STAGES = [
     id: "llm",
     step: "04",
     title: "Structured LLM",
-    engine: "Gemini Primary / Groq Fallback",
+    engine: "Google Gemini (gemini-3.5-flash)",
     summary:
       "Enforces strict JSON schema extraction for case metadata, categorized action items, confidence scores (0–100), and word-for-word verbatim quotes.",
-    guarantee: "Strict schema validation + automatic provider failover.",
+    guarantee: "Strict schema validation via Gemini 3.5 Flash.",
   },
   {
     id: "hitl",

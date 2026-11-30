@@ -31,7 +31,18 @@ export function getPool(): Pool {
 
 async function runMigrations(): Promise<void> {
   const pool = getPool();
-  const client = await pool.connect();
+  let client;
+  try {
+    client = await pool.connect();
+  } catch (err) {
+    const e = err as NodeJS.ErrnoException & { hostname?: string };
+    if (e?.code === "ENOTFOUND") {
+      throw new Error(
+        `Database host "${e.hostname || "unknown"}" could not be resolved (ENOTFOUND). Update DATABASE_URL in .env to an active Neon or Supabase IPv4 Session Pooler URI.`,
+      );
+    }
+    throw err;
+  }
   try {
     await client.query(`
       CREATE TABLE IF NOT EXISTS cases (

@@ -37,18 +37,21 @@ export async function GET() {
   }
 
   let dbConnected = false;
+  let dbError: string | null = null;
   try {
     await ensureSchema();
     await getPool().query("SELECT 1");
     dbConnected = true;
-  } catch {
+  } catch (err) {
     dbConnected = false;
+    dbError = err instanceof Error ? err.message : "Database connection failed";
   }
 
   return NextResponse.json({
     status: dbConnected ? "online" : "degraded",
     mode: "serverless",
     dbConnected,
+    dbError,
     hasBlob,
     maxUploadBytes,
     languagesSupported: SCHEDULED_LANGUAGES.length,

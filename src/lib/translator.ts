@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import { GoogleGenAI, Type } from "@google/genai";
 import { ensureSchema, getPool } from "./db";
 import { LANGUAGE_MAP } from "./languages";
-import { getGeminiCandidateModels } from "./llm-extractor";
+import { GEMINI_MODEL, withGeminiRetry } from "./llm-extractor";
 
 export interface TranslateInputItem {
   item_id?: number | null;
@@ -76,52 +76,43 @@ async function translateBatchViaGemini(
   }
 
   const ai = new GoogleGenAI({ apiKey });
-  const candidates = getGeminiCandidateModels();
-  let lastErr: unknown;
-
-  for (const model of candidates) {
-    try {
-      const response = await ai.models.generateContent({
-        model,
-        contents: [
-          {
-            role: "user",
-            parts: [
-              {
-                text: `Translate the following ${texts.length} Indian legal/administrative compliance strings from English to ${languageName} (${languageCode}). Return a JSON object with a "translations" array containing exactly ${texts.length} strings in the exact same order.\n\nINPUT:\n${JSON.stringify(texts)}`,
-              },
-            ],
-          },
-        ],
-        config: {
-          temperature: 0.1,
-          responseMimeType: "application/json",
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              translations: {
-                type: Type.ARRAY,
-                items: { type: Type.STRING },
-              },
+  const response = await withGeminiRetry(() =>
+    ai.models.generateContent({
+      model: GEMINI_MODEL,
+      contents: [
+        {
+          role: "user",
+          parts: [
+            {
+              text: `Translate the following ${texts.length} Indian legal/administrative compliance strings from English to ${languageName} (${languageCode}). Return a JSON object with a "translations" array containing exactly ${texts.length} strings in the exact same order.\n\nINPUT:\n${JSON.stringify(texts)}`,
             },
-            required: ["translations"],
-          },
+          ],
         },
-      });
+      ],
+      config: {
+        temperature: 0.1,
+        responseMimeType: "application/json",
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            translations: {
+              type: Type.ARRAY,
+              items: { type: Type.STRING },
+            },
+          },
+          required: ["translations"],
+        },
+      },
+    }),
+  );
 
-      const parsed = JSON.parse((response.text || "{}").trim()) as {
-        translations?: string[];
-      };
-      if (!Array.isArray(parsed.translations) || parsed.translations.length !== texts.length) {
-        throw new Error("Gemini translation count mismatch");
-      }
-      return { translations: parsed.translations, provider: `gemini:${model}` };
-    } catch (err) {
-      lastErr = err;
-    }
+  const parsed = JSON.parse((response.text || "{}").trim()) as {
+    translations?: string[];
+  };
+  if (!Array.isArray(parsed.translations) || parsed.translations.length !== texts.length) {
+    throw new Error("Gemini translation count mismatch");
   }
-
-  throw lastErr instanceof Error ? lastErr : new Error("Gemini translation failed.");
+  return { translations: parsed.translations, provider: `gemini:${GEMINI_MODEL}` };
 }
 
 export async function translateItemsServerless(
@@ -222,13 +213,12 @@ export async function translateItemsServerless(
       });
     }
 
-    // Persist newly translated items to PostgreSQL + memory cache
     for (const idx of uncachedIndices) {
       const val = results[idx];
       if (val === null) continue;
       memCache.set(keys[idx], val);
       const prov = fallbackIndices.includes(idx)
-        ? "gemini-fallback"
+        ? `gemini:${GEMINI_MODEL}`
         : "sarvam-translate:v1";
       await pool.query(
         `

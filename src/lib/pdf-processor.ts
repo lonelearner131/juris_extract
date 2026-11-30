@@ -1,6 +1,6 @@
 import { GoogleGenAI } from "@google/genai";
 import { extractText } from "unpdf";
-import { getGeminiCandidateModels } from "./llm-extractor";
+import { GEMINI_MODEL, withGeminiRetry } from "./llm-extractor";
 
 export interface ExtractedPage {
   pageNumber: number;
@@ -17,48 +17,36 @@ async function ocrPdfWithGemini(pdfBuffer: Buffer): Promise<ExtractedPage[]> {
   }
 
   const ai = new GoogleGenAI({ apiKey });
-  const candidates = getGeminiCandidateModels();
-  let rawText = "";
-  let lastErr: unknown;
-
-  for (const model of candidates) {
-    try {
-      const response = await ai.models.generateContent({
-        model,
-        contents: [
-          {
-            role: "user",
-            parts: [
-              {
-                inlineData: {
-                  mimeType: "application/pdf",
-                  data: pdfBuffer.toString("base64"),
-                },
+  const response = await withGeminiRetry(() =>
+    ai.models.generateContent({
+      model: GEMINI_MODEL,
+      contents: [
+        {
+          role: "user",
+          parts: [
+            {
+              inlineData: {
+                mimeType: "application/pdf",
+                data: pdfBuffer.toString("base64"),
               },
-              {
-                text: [
-                  "Transcribe all text from this scanned Indian court judgment PDF verbatim.",
-                  "Preserve exact spelling, legal citations, section numbers, department names, and timelines.",
-                  "Start every page with an exact marker on its own line: === PAGE N === (where N is the 1-indexed page number).",
-                  "Do not summarize or omit any directives.",
-                ].join(" "),
-              },
-            ],
-          },
-        ],
-        config: { temperature: 0.1 },
-      });
-      rawText = (response.text || "").trim();
-      if (rawText) break;
-    } catch (err) {
-      lastErr = err;
-    }
-  }
+            },
+            {
+              text: [
+                "Transcribe all text from this scanned Indian court judgment PDF verbatim.",
+                "Preserve exact spelling, legal citations, section numbers, department names, and timelines.",
+                "Start every page with an exact marker on its own line: === PAGE N === (where N is the 1-indexed page number).",
+                "Do not summarize or omit any directives.",
+              ].join(" "),
+            },
+          ],
+        },
+      ],
+      config: { temperature: 0.1 },
+    }),
+  );
 
-  if (!rawText) {
-    if (lastErr instanceof Error) throw lastErr;
-    return [];
-  }
+  const rawText = (response.text || "").trim();
+  if (!rawText) return [];
 
   const pageBlocks = rawText.split(/===\s*PAGE\s+(\d+)\s*===/i);
   if (pageBlocks.length <= 1) {

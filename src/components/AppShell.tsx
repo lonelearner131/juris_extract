@@ -39,20 +39,22 @@ export function AppShell({ breadcrumb, rightSlot, children }: AppShellProps) {
     fetch("/api/health")
       .then((r) => r.json())
       .then((data) => {
-        if (active) setHealth(data);
+        if (!active) return;
+        setHealth(data);
+        if (data?.status === "online") {
+          fetch("/api/cases?status=pending_review")
+            .then((r) => (r.ok ? r.json() : null))
+            .then((casesData) => {
+              if (active && casesData && Array.isArray(casesData.cases)) {
+                setPendingCount(casesData.cases.length);
+              }
+            })
+            .catch(() => {});
+        }
       })
       .catch(() => {
         if (active) setHealth({ status: "degraded", mode: "serverless" });
       });
-
-    fetch("/api/cases?status=pending_review")
-      .then((r) => r.json())
-      .then((data) => {
-        if (active && Array.isArray(data.cases)) {
-          setPendingCount(data.cases.length);
-        }
-      })
-      .catch(() => {});
 
     return () => {
       active = false;

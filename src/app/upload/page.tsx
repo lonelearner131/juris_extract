@@ -16,7 +16,7 @@ const PIPELINE_STEPS = [
   "Upload & PDF Validation",
   "Digital / Visual OCR Extraction",
   "Multi-Query RAG Chunk Retrieval",
-  "Structured LLM Extraction (Gemini Primary / Groq Fallback)",
+  "Structured LLM Extraction (Gemini 3.5 Flash)",
   "Queued for HITL Verification",
 ];
 
@@ -29,6 +29,7 @@ export default function UploadPage() {
   const [uploading, setUploading] = useState(false);
   const [activeStep, setActiveStep] = useState<number>(-1);
   const [error, setError] = useState<string | null>(null);
+  const [dbWarning, setDbWarning] = useState<string | null>(null);
   const [telemetry, setTelemetry] = useState<PipelineTelemetry | null>(null);
   const [maxUploadBytes, setMaxUploadBytes] = useState<number>(4 * 1024 * 1024);
   const [runtimeMode, setRuntimeMode] = useState<string>("serverless");
@@ -41,6 +42,11 @@ export default function UploadPage() {
           setMaxUploadBytes(data.maxUploadBytes);
         }
         if (data.mode) setRuntimeMode(data.mode);
+        if (data.dbConnected === false && data.dbError) {
+          setDbWarning(data.dbError);
+        } else {
+          setDbWarning(null);
+        }
       })
       .catch(() => {});
   }, []);
@@ -137,6 +143,15 @@ export default function UploadPage() {
         </div>
 
         {/* Dropzone */}
+        {dbWarning && (
+          <div className="mt-6 flex items-start gap-2.5 rounded border border-[#FDE68A] bg-[#FFFBEB] p-3 text-xs text-[#92400E]">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#D97706]" strokeWidth={1.75} />
+            <span>
+              <strong>PostgreSQL Unavailable:</strong> {dbWarning}
+            </span>
+          </div>
+        )}
+
         <div
           onDragOver={(e) => {
             e.preventDefault();
