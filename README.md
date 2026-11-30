@@ -125,10 +125,5 @@ pip install -r requirements.txt
 uvicorn main:app --reload --port 8000
 ```
 
-Set `BACKEND_API_URL=http://127.0.0.1:8000` in `.env.local` to route Next.js API calls through the FastAPI + PyMuPDF + Tesseract + ChromaDB pipeline.
 
-### 3. Deploy to Vercel
 
-1. Push the repository to GitHub and import it in Vercel (Root Directory `.` — auto-detected as Next.js).
-2. Add `DATABASE_URL`, `GEMINI_API_KEY`, and `SARVAM_API_KEY` (plus optional `GROQ_API_KEY` / `BACKEND_API_URL` / `BLOB_READ_WRITE_TOKEN`) in **Project Settings -> Environment Variables**.
-3. Deploy.
