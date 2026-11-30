@@ -108,22 +108,14 @@ Copy `.env.example` to `.env.local` (for Next.js) or `.env` (for Python):
 
 ---
 
-## Local Development & Deployment
+## Local Development
 
-### 1. Run Frontend (Standalone Vercel Serverless Mode)
-
+### 1. Run Frontend
 ```bash
 npm install
 npm run dev
 ```
 
-### 2. Optional: Run Python FastAPI Backend (`backend/`)
-
-```bash
-cd backend
-pip install -r requirements.txt
-uvicorn main:app --reload --port 8000
-```
 
 
 
