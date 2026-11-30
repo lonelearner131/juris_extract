@@ -1,89 +1,104 @@
+import os
+from typing import Any, Dict, List, Tuple, Union
+
 import chromadb
 from chromadb.utils import embedding_functions
-import os
 
-# Initialize ChromaDB - saving to a local folder named "vector_db"
-# This makes it persistent, meaning your demo will be instant on the second run!
-chroma_client = chromadb.PersistentClient(path="./vector_db")
-
-# Use the fast, local MiniLM model for embeddings (runs on your CPU flawlessly)
+CHROMA_DB_PATH = os.getenv("CHROMA_DB_PATH", "./vector_db")
+chroma_client = chromadb.PersistentClient(path=CHROMA_DB_PATH)
 sentence_transformer_ef = embedding_functions.DefaultEmbeddingFunction()
 
-def build_vector_store(chunks: list[str], collection_name: str = "judgments"):
+TARGETED_LEGAL_QUERIES = [
+    "Directives, orders, respondent shall, compliance, hereby directed",
+    "Timeline, within days, limitation period, appeal, deadline",
+    "Nodal officer, responsible department, authority, committee",
+]
+
+
+def build_vector_store(
+    chunks: List[Union[Dict[str, Any], str]],
+    collection_name: str = "judgments",
+):
     """
-    Takes the text chunks, converts them to vectors locally, and stores them in ChromaDB.
+    Embeds page-tagged chunks locally via MiniLM and stores them in ChromaDB
+    with {"page_number": int, "chunk_index": int} metadata.
     """
-    print("Initializing local Vector Database...")
-    
-    # Create or get the collection
     collection = chroma_client.get_or_create_collection(
         name=collection_name,
-        embedding_function=sentence_transformer_ef
+        embedding_function=sentence_transformer_ef,
     )
-    
-    # Prepare unique IDs for each chunk (e.g., "chunk_0", "chunk_1")
-    ids = [f"chunk_{i}" for i in range(len(chunks))]
-    
-    # Add data to the database
-    print(f"Embedding and storing {len(chunks)} chunks. (This is 100% local)")
+
+    if not chunks:
+        return collection
+
+    documents: List[str] = []
+    metadatas: List[Dict[str, int]] = []
+    ids: List[str] = []
+
+    for idx, chunk in enumerate(chunks):
+        if isinstance(chunk, str):
+            text = chunk
+            page_num = 1
+            chunk_idx = idx
+        else:
+            text = chunk["text"]
+            page_num = int(chunk.get("page_number", 1))
+            chunk_idx = int(chunk.get("chunk_index", idx))
+
+        documents.append(text)
+        metadatas.append({"page_number": page_num, "chunk_index": chunk_idx})
+        ids.append(f"chunk_{chunk_idx}")
+
     collection.upsert(
-        documents=chunks,
-        ids=ids
+        documents=documents,
+        metadatas=metadatas,
+        ids=ids,
     )
-    print("Vector storage complete!")
     return collection
 
-def multi_query_search(collection, top_k: int = 3):
+
+def multi_query_search(collection, top_k: int = 3) -> Tuple[str, int]:
     """
-    The 'Hacker Fix': Performs 3 parallel searches to guarantee we don't miss anything.
+    Runs 3 targeted semantic queries against ChromaDB, deduplicates retrieved chunks,
+    preserves page references, and returns (formatted_context, unique_chunk_count).
     """
-    print("\nPerforming Multi-Query Semantic Search...")
-    
-    # The 3 distinct queries to hunt down every single action item
-    queries = [
-        "Directives, orders, respondent shall, compliance, hereby directed",
-        "Timeline, within days, limitation period, appeal, deadline",
-        "Nodal officer, responsible department, authority, committee"
-    ]
-    
-    all_retrieved_chunks = set() # Using a set automatically removes duplicates!
-    
-    for i, query in enumerate(queries):
+    total_count = collection.count()
+    if total_count == 0:
+        return "", 0
+
+    n_results = min(top_k, total_count)
+    deduped: Dict[Tuple[int, int], str] = {}
+
+    # Always include chunk_0 (judgment header) if available so title/date/parties are present
+    try:
+        header = collection.get(ids=["chunk_0"], include=["documents", "metadatas"])
+        if header and header.get("documents"):
+            doc0 = header["documents"][0]
+            meta0 = (header.get("metadatas") or [{}])[0] or {}
+            deduped[(int(meta0.get("page_number", 1)), int(meta0.get("chunk_index", 0)))] = doc0
+    except Exception:
+        pass
+
+    for query in TARGETED_LEGAL_QUERIES:
         results = collection.query(
             query_texts=[query],
-            n_results=top_k
+            n_results=n_results,
+            include=["documents", "metadatas"],
         )
-        
-        # Extract the documents from the result
-        documents = results['documents'][0]
-        for doc in documents:
-            all_retrieved_chunks.add(doc) # Adds chunk to set (deduplicates)
-            
-        print(f"Query {i+1} completed. Found {len(documents)} relevant chunks.")
-        
-    print(f"\nSearch complete. Total UNIQUE chunks retrieved: {len(all_retrieved_chunks)}")
-    
-    # Combine everything into one concentrated 'Mega-Context' string for the AI
-    mega_context = "\n\n...[CONTINUED]...\n\n".join(list(all_retrieved_chunks))
-    return mega_context
+        docs = (results.get("documents") or [[]])[0]
+        metas = (results.get("metadatas") or [[]])[0]
 
-# --- Quick Test Block ---
-if __name__ == "__main__":
-    # Import our chunking tools from Step 2
-    from document_processor import extract_text_from_pdf, chunk_text
-    
-    if os.path.exists("test.pdf"):
-        # 1. Process the PDF
-        raw_text = extract_text_from_pdf("test.pdf")
-        my_chunks = chunk_text(raw_text)
-        
-        # 2. Build the database
-        my_collection = build_vector_store(my_chunks)
-        
-        # 3. Run the Multi-Query Search
-        final_context = multi_query_search(my_collection)
-        
-        print("\n--- PREVIEW OF HIGHLY CONCENTRATED CONTEXT (Ready for Groq API) ---")
-        print(final_context[:500] + "...\n[TRUNCATED FOR DISPLAY]")
-    else:
-        print("test.pdf not found. Please put a test.pdf in this folder.")
+        for idx, doc in enumerate(docs):
+            meta = metas[idx] if idx < len(metas) and metas[idx] else {}
+            page_num = int(meta.get("page_number", 1))
+            chunk_idx = int(meta.get("chunk_index", idx))
+            deduped[(page_num, chunk_idx)] = doc
+
+    ordered_keys = sorted(deduped.keys())
+    context_blocks = [
+        f"[Page {page_num}]\n{deduped[(page_num, chunk_idx)]}"
+        for page_num, chunk_idx in ordered_keys
+    ]
+
+    mega_context = "\n\n...[CONTINUED]...\n\n".join(context_blocks)
+    return mega_context, len(ordered_keys)
