@@ -1,5 +1,6 @@
 import { del } from "@vercel/blob";
 import { NextRequest, NextResponse } from "next/server";
+import { getServerSession } from "@/lib/auth";
 import { ensureSchema, getPool } from "@/lib/db";
 import { getBackendApiUrl, proxyToBackend } from "@/lib/proxy";
 
@@ -9,6 +10,17 @@ export async function GET(
   _req: NextRequest,
   context: { params: Promise<{ id: string }> },
 ) {
+  const user = await getServerSession();
+  if (!user) {
+    return NextResponse.json({ error: "Authentication required." }, { status: 401 });
+  }
+  if (user.role !== "nodal") {
+    return NextResponse.json(
+      { error: "Only State Nodal Officers can inspect case records." },
+      { status: 403 },
+    );
+  }
+
   const { id } = await context.params;
   if (getBackendApiUrl()) {
     const upstream = await proxyToBackend(`/cases/${encodeURIComponent(id)}`, {
@@ -43,8 +55,9 @@ export async function GET(
     const itemsRes = await pool.query(
       `
       SELECT
-        id, case_id, action_type, compliance_action, responsible_department,
-        timeline_days, confidence_score, verbatim_source_quote, page_number, status, updated_at
+        id, case_id, action_type, compliance_action, responsible_department, department_id,
+        timeline_days, confidence_score, verbatim_source_quote, page_number, status,
+        execution_status, department_remarks, compliance_updated_at, verified_by, updated_at
       FROM action_items
       WHERE case_id = $1
       ORDER BY page_number ASC, id ASC
@@ -69,6 +82,17 @@ export async function DELETE(
   _req: NextRequest,
   context: { params: Promise<{ id: string }> },
 ) {
+  const user = await getServerSession();
+  if (!user) {
+    return NextResponse.json({ error: "Authentication required." }, { status: 401 });
+  }
+  if (user.role !== "nodal") {
+    return NextResponse.json(
+      { error: "Only State Nodal Officers can delete case records." },
+      { status: 403 },
+    );
+  }
+
   const { id } = await context.params;
   if (getBackendApiUrl()) {
     const upstream = await proxyToBackend(`/cases/${encodeURIComponent(id)}`, {

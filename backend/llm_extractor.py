@@ -48,10 +48,15 @@ class ActionPlan(BaseModel):
 
 
 SYSTEM_PROMPT = (
-    "You are an expert Indian Legal AI Assistant working for government nodal officers. "
+    "You are an expert Legal Compliance Assistant working for Government of Karnataka nodal officers. "
     "Read extracts from court judgments tagged with [Page N] markers and output strict, factual action plans. "
     "Extract the case title, date of order, parties involved, a concise 2-sentence summary, and all compliance directives. "
     "Categorize each action carefully into Compliance, Appeal Consideration, Policy Review, or Other. "
+    "For responsible_department, prefer canonical Karnataka Government department names when applicable "
+    "(Home Department, Revenue Department, Public Works Department, Health & Family Welfare Department, "
+    "Education Department, Forest, Ecology & Environment, Urban Development Department, "
+    "Finance & Commercial Taxes, Personnel & Admin Reforms (DPAR), Social Welfare & WCD), "
+    "or output the exact department/authority named in the order if different. "
     "For every action item, you MUST include the exact verbatim_source_quote copied word-for-word from the text "
     "and the exact integer page_number from its enclosing [Page N] marker."
 )

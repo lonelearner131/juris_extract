@@ -1,6 +1,13 @@
 import type { Metadata } from "next";
-import { Inter, JetBrains_Mono } from "next/font/google";
+import { Inter, JetBrains_Mono, Noto_Sans } from "next/font/google";
 import "./globals.css";
+
+const notoSans = Noto_Sans({
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
+  variable: "--font-noto",
+  display: "swap",
+});
 
 const inter = Inter({
   subsets: ["latin"],
@@ -15,9 +22,9 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "JurisExtract — Judicial Directive Extraction & Compliance Gateway",
+  title: "JurisExtract — Government of Karnataka | Judicial Compliance Monitoring Portal",
   description:
-    "Deterministic extraction of judicial compliance directives, verbatim source traceability, human-in-the-loop verification, and 22-language Scheduled Indian Language localization.",
+    "Official Judicial Directive Monitoring, Verification & Departmental Compliance Portal — Government of Karnataka.",
 };
 
 export default function RootLayout({
@@ -26,8 +33,11 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className={`${inter.variable} ${jetbrainsMono.variable}`}>
-      <body className="min-h-screen bg-[#F8FAFC] text-[#0F172A] antialiased">
+    <html
+      lang="en"
+      className={`${notoSans.variable} ${inter.variable} ${jetbrainsMono.variable} gov-font-md`}
+    >
+      <body className="min-h-screen bg-[#F4F6F9] text-[#0F172A] antialiased">
         {children}
       </body>
     </html>

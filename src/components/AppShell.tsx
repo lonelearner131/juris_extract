@@ -2,47 +2,54 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
-  Activity,
+  Building2,
   CheckSquare,
+  ChevronRight,
   FileUp,
+  Home,
   LayoutDashboard,
+  LogOut,
   Menu,
-  PanelLeftClose,
-  PanelLeftOpen,
-  Scale,
+  ShieldCheck,
+  UserCheck,
   X,
 } from "lucide-react";
-
-interface HealthInfo {
-  status: string;
-  mode: string;
-  languagesSupported?: number;
-}
+import { GovEmblem } from "@/components/GovEmblem";
+import type { SessionUser } from "@/lib/types";
 
 interface AppShellProps {
   breadcrumb: string;
   rightSlot?: React.ReactNode;
+  initialUser?: SessionUser | null;
   children: React.ReactNode;
 }
 
-export function AppShell({ breadcrumb, rightSlot, children }: AppShellProps) {
+export function AppShell({
+  breadcrumb,
+  rightSlot,
+  initialUser,
+  children,
+}: AppShellProps) {
   const pathname = usePathname();
-  const [collapsed, setCollapsed] = useState(false);
-  const [mobileOpen, setMobileOpen] = useState(false);
+  const router = useRouter();
+  const [user, setUser] = useState<SessionUser | null>(initialUser ?? null);
   const [pendingCount, setPendingCount] = useState<number | null>(null);
-  const [health, setHealth] = useState<HealthInfo | null>(null);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [fontScale, setFontScale] = useState<"sm" | "md" | "lg">("md");
+  const [highContrast, setHighContrast] = useState(false);
 
   useEffect(() => {
     let active = true;
-    fetch("/api/health")
-      .then((r) => r.json())
+    fetch("/api/auth/session", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
-        if (!active) return;
-        setHealth(data);
-        if (data?.status === "online") {
-          fetch("/api/cases?status=pending_review")
+        if (!active || !data) return;
+        const sessionUser: SessionUser | null = data.user ?? null;
+        setUser(sessionUser);
+        if (sessionUser?.role === "nodal") {
+          fetch("/api/cases?status=pending_review", { cache: "no-store" })
             .then((r) => (r.ok ? r.json() : null))
             .then((casesData) => {
               if (active && casesData && Array.isArray(casesData.cases)) {
@@ -50,192 +57,318 @@ export function AppShell({ breadcrumb, rightSlot, children }: AppShellProps) {
               }
             })
             .catch(() => {});
+        } else {
+          setPendingCount(null);
         }
       })
-      .catch(() => {
-        if (active) setHealth({ status: "degraded", mode: "serverless" });
-      });
+      .catch(() => {});
 
     return () => {
       active = false;
     };
   }, [pathname]);
 
-  const navItems = [
-    { href: "/", label: "Architecture", icon: Scale },
-    { href: "/dashboard", label: "Executive Dashboard", icon: LayoutDashboard },
-    { href: "/upload", label: "Upload Judgment", icon: FileUp },
-    {
-      href: "/review",
-      label: "HITL Review Queue",
-      icon: CheckSquare,
-      badge: pendingCount,
-    },
-  ];
+  useEffect(() => {
+    const html = document.documentElement;
+    html.classList.remove("gov-font-sm", "gov-font-md", "gov-font-lg");
+    html.classList.add(`gov-font-${fontScale}`);
+  }, [fontScale]);
+
+  useEffect(() => {
+    const html = document.documentElement;
+    if (highContrast) {
+      html.classList.add("gov-high-contrast");
+    } else {
+      html.classList.remove("gov-high-contrast");
+    }
+  }, [highContrast]);
+
+  const handleLogout = async () => {
+    await fetch("/api/auth/logout", { method: "POST" });
+    setUser(null);
+    router.push("/");
+    router.refresh();
+  };
+
+  const navItems =
+    user?.role === "nodal"
+      ? [
+          { href: "/nodal", label: "Nodal Officer Dashboard", icon: LayoutDashboard },
+          {
+            href: "/review",
+            label: "Scrutiny & Verification Queue",
+            icon: CheckSquare,
+            badge: pendingCount,
+          },
+          { href: "/upload", label: "Upload Court Order", icon: FileUp },
+        ]
+      : user?.role === "department"
+        ? [
+            {
+              href: "/department",
+              label: `${user.departmentName || "Department"} Dashboard`,
+              icon: Building2,
+            },
+          ]
+        : [{ href: "/", label: "Portal Home & Officer Sign-In", icon: Home }];
 
   const isActive = (href: string) =>
     href === "/" ? pathname === "/" : pathname.startsWith(href);
 
-  const railContent = (
-    <div className="flex h-full flex-col justify-between bg-white">
-      <div>
-        <div className="flex h-14 items-center justify-between border-b border-[#E2E8F0] px-4">
-          <Link href="/" className="flex items-center gap-2.5">
-            <span className="flex h-6 w-6 items-center justify-center rounded bg-[#F38020] font-mono text-xs font-bold text-white">
-              JE
+  return (
+    <div className="flex min-h-screen flex-col bg-[#F4F6F9] text-[#0F172A]">
+      {/* Karnataka State Top Ribbon */}
+      <div className="gov-kar-ribbon w-full" />
+
+      {/* GIGW Accessibility & Government Identity Utility Strip */}
+      <div className="bg-[#072A66] text-white">
+        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-2 px-4 py-1.5 text-[11px] lg:px-6">
+          <div className="flex items-center gap-2 font-medium">
+            <span className="font-semibold text-[#FDE047]">ಕರ್ನಾಟಕ ಸರ್ಕಾರ</span>
+            <span className="text-white/50">|</span>
+            <span className="tracking-wide">GOVERNMENT OF KARNATAKA</span>
+            <span className="hidden text-white/50 sm:inline">·</span>
+            <span className="hidden text-white/85 sm:inline">
+              Judicial Compliance Monitoring Cell
             </span>
-            {!collapsed && (
-              <div className="flex items-baseline gap-1.5">
-                <span className="text-sm font-semibold tracking-tight text-[#0F172A]">
-                  JurisExtract
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <a
+              href="#main-content"
+              className="hidden text-white/90 underline-offset-2 hover:underline sm:inline"
+            >
+              Skip to Main Content
+            </a>
+            <span className="hidden text-white/30 sm:inline">|</span>
+            <div className="flex items-center gap-1" aria-label="Text size controls">
+              <button
+                type="button"
+                onClick={() => setFontScale("sm")}
+                className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                  fontScale === "sm" ? "bg-white text-[#072A66]" : "bg-white/10 text-white hover:bg-white/20"
+                }`}
+                title="Decrease font size"
+              >
+                A-
+              </button>
+              <button
+                type="button"
+                onClick={() => setFontScale("md")}
+                className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                  fontScale === "md" ? "bg-white text-[#072A66]" : "bg-white/10 text-white hover:bg-white/20"
+                }`}
+                title="Reset font size"
+              >
+                A
+              </button>
+              <button
+                type="button"
+                onClick={() => setFontScale("lg")}
+                className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                  fontScale === "lg" ? "bg-white text-[#072A66]" : "bg-white/10 text-white hover:bg-white/20"
+                }`}
+                title="Increase font size"
+              >
+                A+
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={() => setHighContrast((c) => !c)}
+              className={`rounded border px-2 py-0.5 text-[10px] font-medium ${
+                highContrast
+                  ? "border-[#FDE047] bg-[#FDE047] text-[#072A66]"
+                  : "border-white/30 text-white hover:bg-white/10"
+              }`}
+            >
+              {highContrast ? "Standard View" : "High Contrast"}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Official Government Masthead */}
+      <header className="border-b border-[#D0D7DE] bg-white">
+        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-4 px-4 py-3.5 lg:px-6">
+          <Link href={user ? (user.role === "nodal" ? "/nodal" : "/department") : "/"} className="flex items-center gap-3.5">
+            <GovEmblem className="h-12 w-12 shrink-0" />
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-lg font-bold tracking-tight text-[#0B3D91] sm:text-xl">
+                  JurisExtract Karnataka
                 </span>
-                <span className="font-mono text-[10px] text-[#64748B]">v2.0</span>
+                <span className="rounded border border-[#BFDBFE] bg-[#EFF6FF] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[#0B3D91]">
+                  Official Compliance Portal
+                </span>
+              </div>
+              <p className="text-xs text-[#334155]">
+                Department of Law, Justice &amp; Human Rights · Government of Karnataka
+              </p>
+            </div>
+          </Link>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            {rightSlot}
+            {user ? (
+              <div className="flex items-center gap-2.5 rounded border border-[#D0D7DE] bg-[#F8FAFC] px-3 py-1.5">
+                <div className="flex items-center gap-2">
+                  {user.role === "nodal" ? (
+                    <ShieldCheck className="h-4 w-4 text-[#0B3D91]" strokeWidth={1.75} />
+                  ) : (
+                    <UserCheck className="h-4 w-4 text-[#15803D]" strokeWidth={1.75} />
+                  )}
+                  <div className="text-left">
+                    <p className="text-xs font-semibold text-[#0F172A]">
+                      {user.displayName}
+                    </p>
+                    <p className="text-[10px] text-[#475569]">
+                      {user.role === "nodal"
+                        ? "State Nodal Officer"
+                        : `${user.departmentName} (${user.departmentShortCode})`}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  className="inline-flex items-center gap-1 rounded border border-[#CBD5E1] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#B91C1C] hover:border-[#FECACA] hover:bg-[#FEF2F2]"
+                >
+                  <LogOut className="h-3.5 w-3.5" strokeWidth={1.75} />
+                  Sign Out
+                </button>
+              </div>
+            ) : (
+              <div className="hidden items-center gap-2 rounded border border-[#D0D7DE] bg-[#F8FAFC] px-3 py-1.5 text-xs text-[#334155] sm:flex">
+                <ShieldCheck className="h-4 w-4 text-[#0B3D91]" strokeWidth={1.75} />
+                <span>Vidhana Soudha · e-Governance Cell</span>
               </div>
             )}
-          </Link>
-          <button
-            type="button"
-            onClick={() => setCollapsed((c) => !c)}
-            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-            className="hidden rounded p-1 text-[#64748B] hover:bg-[#F1F5F9] hover:text-[#0F172A] lg:inline-flex"
-          >
-            {collapsed ? (
-              <PanelLeftOpen className="h-4 w-4" strokeWidth={1.75} />
-            ) : (
-              <PanelLeftClose className="h-4 w-4" strokeWidth={1.75} />
-            )}
-          </button>
+          </div>
         </div>
 
-        <nav className="space-y-1 p-2.5" aria-label="Primary navigation">
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            const active = isActive(item.href);
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                onClick={() => setMobileOpen(false)}
-                className={`flex items-center justify-between rounded px-2.5 py-2 text-[13px] font-medium transition-colors ${
-                  active
-                    ? "border border-[#FDBA74] bg-[#FFF7ED] text-[#0F172A]"
-                    : "border border-transparent text-[#475569] hover:bg-[#F8FAFC] hover:text-[#0F172A]"
-                }`}
-              >
-                <span className="flex items-center gap-2.5">
-                  <Icon
-                    className={`h-4 w-4 shrink-0 ${
-                      active ? "text-[#F38020]" : "text-[#64748B]"
+        {/* Primary Government Navy Navigation Bar */}
+        <div className="bg-[#0B3D91] text-white">
+          <div className="mx-auto flex max-w-[1440px] items-center justify-between px-4 lg:px-6">
+            <nav className="hidden items-center gap-1 sm:flex" aria-label="Primary navigation">
+              {navItems.map((item) => {
+                const Icon = item.icon;
+                const active = isActive(item.href);
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    className={`inline-flex items-center gap-2 border-b-[3px] px-3.5 py-2.5 text-xs font-semibold transition-colors ${
+                      active
+                        ? "border-[#EAB308] bg-[#072A66] text-white"
+                        : "border-transparent text-white/90 hover:bg-[#083075] hover:text-white"
                     }`}
-                    strokeWidth={1.75}
-                  />
-                  {!collapsed && <span>{item.label}</span>}
-                </span>
-                {!collapsed && item.badge !== null && item.badge !== undefined && item.badge > 0 && (
-                  <span className="rounded border border-[#FDE68A] bg-[#FFFBEB] px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums text-[#D97706]">
-                    {item.badge}
-                  </span>
-                )}
-              </Link>
-            );
-          })}
-        </nav>
-      </div>
+                  >
+                    <Icon className="h-3.5 w-3.5" strokeWidth={1.75} />
+                    <span>{item.label}</span>
+                    {"badge" in item &&
+                      item.badge !== null &&
+                      item.badge !== undefined &&
+                      item.badge > 0 && (
+                        <span className="rounded-full bg-[#EAB308] px-1.5 py-0.2 font-mono text-[10px] font-bold text-[#072A66]">
+                          {item.badge}
+                        </span>
+                      )}
+                  </Link>
+                );
+              })}
+            </nav>
 
-      {!collapsed && (
-        <div className="border-t border-[#E2E8F0] p-3">
-          <div className="rounded border border-[#E2E8F0] bg-[#F8FAFC] p-2.5">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-medium text-[#475569]">
-                Pipeline Runtime
-              </span>
-              <span
-                className={`inline-flex items-center gap-1 font-mono text-[10px] font-medium ${
-                  health?.status === "online" ? "text-[#059669]" : "text-[#D97706]"
-                }`}
+            <div className="flex w-full items-center justify-between py-2 sm:hidden">
+              <span className="text-xs font-semibold">Navigation Menu</span>
+              <button
+                type="button"
+                onClick={() => setMobileOpen((o) => !o)}
+                aria-label="Toggle navigation menu"
+                className="rounded border border-white/25 p-1 text-white"
               >
-                <span
-                  className={`h-1.5 w-1.5 rounded-full ${
-                    health?.status === "online" ? "bg-[#059669]" : "bg-[#D97706]"
-                  }`}
-                />
-                {health ? health.status.toUpperCase() : "CHECKING"}
-              </span>
+                {mobileOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
+              </button>
             </div>
-            <p className="mt-1 font-mono text-[11px] text-[#64748B]">
-              Mode: {health?.mode === "proxy" ? "FastAPI + ChromaDB" : "Vercel Serverless"}
-            </p>
-            <p className="mt-0.5 font-mono text-[10px] text-[#64748B]">
-              22 Scheduled Languages + EN
-            </p>
+          </div>
+
+          {mobileOpen && (
+            <nav className="border-t border-white/15 bg-[#072A66] px-4 py-2 sm:hidden">
+              {navItems.map((item) => {
+                const Icon = item.icon;
+                const active = isActive(item.href);
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    onClick={() => setMobileOpen(false)}
+                    className={`flex items-center justify-between rounded px-3 py-2 text-xs font-semibold ${
+                      active ? "bg-[#0B3D91] text-[#FDE047]" : "text-white/90"
+                    }`}
+                  >
+                    <span className="flex items-center gap-2">
+                      <Icon className="h-3.5 w-3.5" />
+                      {item.label}
+                    </span>
+                    {"badge" in item &&
+                      item.badge !== null &&
+                      item.badge !== undefined &&
+                      item.badge > 0 && (
+                        <span className="rounded-full bg-[#EAB308] px-1.5 py-0.5 text-[10px] font-bold text-[#072A66]">
+                          {item.badge}
+                        </span>
+                      )}
+                  </Link>
+                );
+              })}
+            </nav>
+          )}
+        </div>
+
+        {/* Breadcrumb Sub-bar */}
+        <div className="border-t border-[#E2E8F0] bg-[#F8FAFC]">
+          <div className="mx-auto flex max-w-[1440px] items-center gap-1.5 px-4 py-1.5 text-[11px] text-[#475569] lg:px-6">
+            <span className="font-semibold text-[#0B3D91]">Government of Karnataka</span>
+            <ChevronRight className="h-3 w-3 text-[#94A3B8]" />
+            <span className="truncate font-medium text-[#0F172A]">{breadcrumb}</span>
           </div>
         </div>
-      )}
-    </div>
-  );
+      </header>
 
-  return (
-    <div className="flex min-h-screen bg-[#F8FAFC] text-[#0F172A]">
-      {/* Desktop rail */}
-      <aside
-        className={`hidden shrink-0 border-r border-[#E2E8F0] bg-white transition-all lg:block ${
-          collapsed ? "w-16" : "w-60"
-        }`}
-      >
-        <div className="sticky top-0 h-screen">{railContent}</div>
-      </aside>
+      {/* Main Content */}
+      <main id="main-content" className="flex-1">
+        {children}
+      </main>
 
-      {/* Mobile drawer */}
-      {mobileOpen && (
-        <div className="fixed inset-0 z-50 flex lg:hidden">
-          <div
-            className="fixed inset-0 bg-[#0F172A]/25"
-            onClick={() => setMobileOpen(false)}
-          />
-          <aside className="relative z-10 h-full w-64 border-r border-[#E2E8F0] bg-white">
-            <button
-              type="button"
-              onClick={() => setMobileOpen(false)}
-              aria-label="Close navigation"
-              className="absolute right-3 top-3.5 rounded p-1 text-[#64748B] hover:bg-[#F1F5F9]"
-            >
-              <X className="h-4 w-4" strokeWidth={1.75} />
-            </button>
-            {railContent}
-          </aside>
+      {/* Official Government of Karnataka GIGW Footer */}
+      <footer className="mt-auto border-t-4 border-[#EAB308] bg-[#072A66] text-white">
+        <div className="mx-auto max-w-[1440px] px-4 py-6 lg:px-6">
+          <div className="flex flex-col justify-between gap-4 border-b border-white/15 pb-4 md:flex-row md:items-center">
+            <div className="space-y-1 text-xs">
+              <p className="font-semibold text-[#FDE047]">
+                ಕರ್ನಾಟಕ ಸರ್ಕಾರ | Government of Karnataka
+              </p>
+              <p className="text-white/85">
+                Content Owned &amp; Maintained by Judicial Compliance Monitoring Cell,
+                Department of Law, Justice &amp; Human Rights, Vidhana Soudha, Bengaluru - 560001.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-3 text-[11px] text-white/80">
+              <span>Website Policies</span>
+              <span>·</span>
+              <span>Accessibility Statement</span>
+              <span>·</span>
+              <span>Helpdesk: 080-2225-8400</span>
+            </div>
+          </div>
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[11px] text-white/70">
+            <span>
+              Designed &amp; Developed in accordance with Guidelines for Indian Government Websites (GIGW).
+            </span>
+            <span>Official Compliance Monitoring System — Karnataka State</span>
+          </div>
         </div>
-      )}
-
-      {/* Main workspace */}
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b border-[#E2E8F0] bg-white px-4 lg:px-6">
-          <div className="flex items-center gap-3 min-w-0">
-            <button
-              type="button"
-              onClick={() => setMobileOpen(true)}
-              aria-label="Open navigation"
-              className="rounded border border-[#E2E8F0] p-1.5 text-[#475569] hover:bg-[#F8FAFC] lg:hidden"
-            >
-              <Menu className="h-4 w-4" strokeWidth={1.75} />
-            </button>
-            <div className="flex items-center gap-2 truncate text-xs text-[#64748B]">
-              <span className="font-mono text-[#0F172A]">JurisExtract</span>
-              <span>/</span>
-              <span className="truncate font-medium text-[#475569]">{breadcrumb}</span>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2.5">
-            {rightSlot}
-            <div className="hidden items-center gap-1.5 rounded border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1 font-mono text-[11px] text-[#475569] sm:inline-flex">
-              <Activity className="h-3.5 w-3.5 text-[#059669]" strokeWidth={1.75} />
-              <span>0% Unverified Leakage</span>
-            </div>
-          </div>
-        </header>
-
-        <main className="flex-1">{children}</main>
-      </div>
+      </footer>
     </div>
   );
 }

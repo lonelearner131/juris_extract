@@ -66,12 +66,22 @@ def init_db():
                     verbatim_source_quote TEXT,
                     page_number INTEGER DEFAULT 1,
                     status TEXT DEFAULT 'pending_review',
+                    department_id TEXT,
+                    execution_status TEXT DEFAULT 'Pending Action',
+                    department_remarks TEXT DEFAULT '',
+                    compliance_updated_at TIMESTAMPTZ,
+                    verified_by TEXT,
                     updated_at TIMESTAMPTZ DEFAULT NOW()
                 )
             ''')
             cursor.execute('''
                 ALTER TABLE action_items
                 ADD COLUMN IF NOT EXISTS page_number INTEGER DEFAULT 1,
+                ADD COLUMN IF NOT EXISTS department_id TEXT,
+                ADD COLUMN IF NOT EXISTS execution_status TEXT DEFAULT 'Pending Action',
+                ADD COLUMN IF NOT EXISTS department_remarks TEXT DEFAULT '',
+                ADD COLUMN IF NOT EXISTS compliance_updated_at TIMESTAMPTZ,
+                ADD COLUMN IF NOT EXISTS verified_by TEXT,
                 ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT NOW()
             ''')
 
@@ -89,6 +99,10 @@ def init_db():
             cursor.execute('''
                 CREATE INDEX IF NOT EXISTS idx_action_items_status
                 ON action_items(status)
+            ''')
+            cursor.execute('''
+                CREATE INDEX IF NOT EXISTS idx_action_items_dept_id
+                ON action_items(department_id)
             ''')
             cursor.execute('''
                 CREATE INDEX IF NOT EXISTS idx_cases_status

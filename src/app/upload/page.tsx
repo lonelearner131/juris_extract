@@ -12,12 +12,12 @@ import {
 import { AppShell } from "@/components/AppShell";
 import type { PipelineTelemetry } from "@/lib/types";
 
-const PIPELINE_STEPS = [
-  "Upload & PDF Validation",
-  "Digital / Visual OCR Extraction",
-  "Multi-Query RAG Chunk Retrieval",
-  "Structured LLM Extraction (Gemini 3.5 Flash lite)",
-  "Queued for HITL Verification",
+const INGESTION_STEPS = [
+  "Document Upload & PDF Validation",
+  "Text & Scanned Order Digitization",
+  "Directive & Timeline Identification",
+  "Karnataka Department Mapping",
+  "Queued for Nodal Officer Scrutiny",
 ];
 
 export default function UploadPage() {
@@ -30,9 +30,8 @@ export default function UploadPage() {
   const [activeStep, setActiveStep] = useState<number>(-1);
   const [error, setError] = useState<string | null>(null);
   const [dbWarning, setDbWarning] = useState<string | null>(null);
-  const [telemetry, setTelemetry] = useState<PipelineTelemetry | null>(null);
+  const [summaryInfo, setSummaryInfo] = useState<PipelineTelemetry | null>(null);
   const [maxUploadBytes, setMaxUploadBytes] = useState<number>(4 * 1024 * 1024);
-  const [runtimeMode, setRuntimeMode] = useState<string>("serverless");
 
   useEffect(() => {
     fetch("/api/health")
@@ -41,9 +40,8 @@ export default function UploadPage() {
         if (typeof data.maxUploadBytes === "number") {
           setMaxUploadBytes(data.maxUploadBytes);
         }
-        if (data.mode) setRuntimeMode(data.mode);
         if (data.dbConnected === false && data.dbError) {
-          setDbWarning(data.dbError);
+          setDbWarning("Portal database service is temporarily unavailable.");
         } else {
           setDbWarning(null);
         }
@@ -55,7 +53,7 @@ export default function UploadPage() {
     setError(null);
     if (!file) return;
     if (!file.name.toLowerCase().endsWith(".pdf")) {
-      setError("Invalid file format. Please select a .pdf court judgment.");
+      setError("Invalid file format. Please select a .pdf court order document.");
       return;
     }
     if (file.size === 0) {
@@ -65,9 +63,7 @@ export default function UploadPage() {
     if (file.size > maxUploadBytes) {
       const limitMb = (maxUploadBytes / (1024 * 1024)).toFixed(0);
       setError(
-        `File (${(file.size / (1024 * 1024)).toFixed(2)} MB) exceeds the ${limitMb} MB ${
-          runtimeMode === "serverless" ? "standalone Vercel" : "configured"
-        } upload limit.`,
+        `File (${(file.size / (1024 * 1024)).toFixed(2)} MB) exceeds the ${limitMb} MB upload limit.`,
       );
       return;
     }
@@ -78,7 +74,7 @@ export default function UploadPage() {
     if (!selectedFile || uploading) return;
     setUploading(true);
     setError(null);
-    setTelemetry(null);
+    setSummaryInfo(null);
     setActiveStep(0);
 
     const stepTimers = [
@@ -100,12 +96,12 @@ export default function UploadPage() {
       stepTimers.forEach(clearTimeout);
 
       if (!res.ok || data.status === "error") {
-        throw new Error(data.error || data.detail || "Extraction failed.");
+        throw new Error(data.error || data.detail || "Order processing failed.");
       }
 
       setActiveStep(4);
       if (data.telemetry) {
-        setTelemetry(data.telemetry);
+        setSummaryInfo(data.telemetry);
       }
 
       setTimeout(() => {
@@ -122,33 +118,27 @@ export default function UploadPage() {
   const limitMb = (maxUploadBytes / (1024 * 1024)).toFixed(0);
 
   return (
-    <AppShell breadcrumb="Upload Judgment Workbench">
-      <div className="mx-auto max-w-4xl px-6 py-8">
-        <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#E2E8F0] pb-4">
+    <AppShell breadcrumb="Upload Court Order">
+      <div className="mx-auto max-w-4xl px-4 py-8 lg:px-6">
+        <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#D0D7DE] pb-4">
           <div>
-            <h1 className="text-xl font-semibold text-[#0F172A]">
-              Judgment Ingestion Workbench
+            <h1 className="text-xl font-bold text-[#0B3D91]">
+              Court Order Intake &amp; Digitization
             </h1>
             <p className="mt-1 text-xs text-[#475569]">
-              Upload a digital or scanned court order PDF. Extracted directives enter{" "}
-              <code className="rounded bg-[#F1F5F9] px-1 py-0.5 text-[11px]">
-                pending_review
-              </code>{" "}
-              for mandatory Nodal Officer verification.
+              Upload a certified court judgment PDF (digital or scanned). Extracted directives enter
+              the State Nodal Officer Scrutiny Queue prior to departmental publication.
             </p>
           </div>
-          <span className="rounded border border-[#E2E8F0] bg-white px-2.5 py-1 font-mono text-[11px] text-[#475569]">
-            Max Size: {limitMb} MB ({runtimeMode})
+          <span className="rounded border border-[#D0D7DE] bg-white px-2.5 py-1 font-mono text-[11px] text-[#334155]">
+            Max File Size: {limitMb} MB
           </span>
         </div>
 
-        {/* Dropzone */}
         {dbWarning && (
           <div className="mt-6 flex items-start gap-2.5 rounded border border-[#FDE68A] bg-[#FFFBEB] p-3 text-xs text-[#92400E]">
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#D97706]" strokeWidth={1.75} />
-            <span>
-              <strong>PostgreSQL Unavailable:</strong> {dbWarning}
-            </span>
+            <span>{dbWarning}</span>
           </div>
         )}
 
@@ -166,8 +156,8 @@ export default function UploadPage() {
           onClick={() => !uploading && inputRef.current?.click()}
           className={`mt-6 cursor-pointer rounded-md border-2 border-dashed p-8 text-center transition-colors ${
             dragActive
-              ? "border-[#F38020] bg-[#FFF7ED]"
-              : "border-[#CBD5E1] bg-white hover:border-[#94A3B8]"
+              ? "border-[#0B3D91] bg-[#EFF6FF]"
+              : "border-[#CBD5E1] bg-white hover:border-[#0B3D91]"
           }`}
         >
           <input
@@ -179,21 +169,21 @@ export default function UploadPage() {
           />
           <FileUp
             className={`mx-auto h-7 w-7 ${
-              dragActive ? "text-[#F38020]" : "text-[#64748B]"
+              dragActive ? "text-[#0B3D91]" : "text-[#64748B]"
             }`}
             strokeWidth={1.75}
           />
-          <p className="mt-3 text-sm font-medium text-[#0F172A]">
-            Drop judicial order PDF here, or click to browse
+          <p className="mt-3 text-sm font-semibold text-[#0F172A]">
+            Drop certified court order PDF here, or click to browse
           </p>
-          <p className="mt-1 font-mono text-xs text-[#64748B]">
-            Supports digital text PDFs &amp; scanned image PDFs (auto-OCR fallback)
+          <p className="mt-1 text-xs text-[#64748B]">
+            Supports both digital text PDFs and scanned physical order copies
           </p>
 
           {selectedFile && (
-            <div className="mx-auto mt-4 inline-flex items-center gap-2 rounded border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-1.5 text-xs text-[#0F172A]">
-              <FileText className="h-4 w-4 text-[#F38020]" strokeWidth={1.75} />
-              <span className="font-medium">{selectedFile.name}</span>
+            <div className="mx-auto mt-4 inline-flex items-center gap-2 rounded border border-[#D0D7DE] bg-[#F8FAFC] px-3 py-1.5 text-xs text-[#0F172A]">
+              <FileText className="h-4 w-4 text-[#0B3D91]" strokeWidth={1.75} />
+              <span className="font-semibold">{selectedFile.name}</span>
               <span className="font-mono text-[#64748B]">
                 ({(selectedFile.size / 1024).toFixed(1)} KB)
               </span>
@@ -202,7 +192,7 @@ export default function UploadPage() {
         </div>
 
         {error && (
-          <div className="mt-4 flex items-start gap-2.5 rounded border border-[#FECACA] bg-[#FEF2F2] p-3 text-xs text-[#DC2626]">
+          <div className="mt-4 flex items-start gap-2.5 rounded border border-[#FECACA] bg-[#FEF2F2] p-3 text-xs text-[#B91C1C]">
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={1.75} />
             <span>{error}</span>
           </div>
@@ -213,29 +203,29 @@ export default function UploadPage() {
             type="button"
             disabled={!selectedFile || uploading}
             onClick={handleUpload}
-            className="inline-flex items-center gap-2 rounded bg-[#F38020] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#D96B10] disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex items-center gap-2 rounded bg-[#0B3D91] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#072A66] disabled:cursor-not-allowed disabled:opacity-50"
           >
             {uploading ? (
               <>
                 <Loader2 className="h-4 w-4 animate-spin" strokeWidth={1.75} />
-                Running Extraction Pipeline...
+                Digitizing &amp; Preparing Order...
               </>
             ) : (
               <>
                 <FileUp className="h-4 w-4" strokeWidth={1.75} />
-                Run Extraction &amp; Queue for Review
+                Submit Order for Nodal Scrutiny
               </>
             )}
           </button>
         </div>
 
-        {/* Pipeline Progress Stepper */}
-        <div className="mt-6 rounded-md border border-[#E2E8F0] bg-white p-5">
-          <h2 className="font-mono text-xs font-semibold uppercase tracking-wider text-[#64748B]">
-            Pipeline Execution Telemetry
+        {/* Order Processing Progress */}
+        <div className="mt-6 rounded-md border border-[#D0D7DE] bg-white p-5">
+          <h2 className="text-xs font-bold uppercase tracking-wider text-[#0B3D91]">
+            Order Intake Progress
           </h2>
           <ol className="mt-4 space-y-2.5">
-            {PIPELINE_STEPS.map((label, idx) => {
+            {INGESTION_STEPS.map((label, idx) => {
               const done = activeStep > idx || (activeStep === 4 && idx === 4);
               const current = activeStep === idx && activeStep < 4;
               return (
@@ -245,26 +235,26 @@ export default function UploadPage() {
                     done
                       ? "border-[#A7F3D0] bg-[#ECFDF5] text-[#065F46]"
                       : current
-                        ? "border-[#FDBA74] bg-[#FFF7ED] text-[#0F172A]"
+                        ? "border-[#BFDBFE] bg-[#EFF6FF] text-[#0B3D91]"
                         : "border-[#E2E8F0] bg-[#F8FAFC] text-[#64748B]"
                   }`}
                 >
                   <div className="flex items-center gap-2.5">
-                    <span className="font-mono text-[11px] font-semibold">
+                    <span className="font-mono text-[11px] font-bold">
                       0{idx + 1}
                     </span>
-                    <span className="font-medium">{label}</span>
+                    <span className="font-semibold">{label}</span>
                   </div>
                   <div>
                     {done && (
                       <CheckCircle2
-                        className="h-4 w-4 text-[#059669]"
+                        className="h-4 w-4 text-[#15803D]"
                         strokeWidth={1.75}
                       />
                     )}
                     {current && (
                       <Loader2
-                        className="h-4 w-4 animate-spin text-[#F38020]"
+                        className="h-4 w-4 animate-spin text-[#0B3D91]"
                         strokeWidth={1.75}
                       />
                     )}
@@ -274,30 +264,24 @@ export default function UploadPage() {
             })}
           </ol>
 
-          {telemetry && (
-            <div className="mt-4 grid grid-cols-2 gap-2 border-t border-[#E2E8F0] pt-4 font-mono text-[11px] sm:grid-cols-4">
-              <div className="rounded border border-[#E2E8F0] bg-[#F8FAFC] p-2">
-                <span className="text-[#64748B]">OCR Mode</span>
+          {summaryInfo && (
+            <div className="mt-4 grid grid-cols-2 gap-2 border-t border-[#E2E8F0] pt-4 text-xs sm:grid-cols-3">
+              <div className="rounded border border-[#E2E8F0] bg-[#F8FAFC] p-2.5">
+                <span className="text-[11px] text-[#64748B]">Document Format</span>
                 <p className="mt-0.5 font-semibold text-[#0F172A]">
-                  {telemetry.ocr_used ? "Visual OCR" : "Digital Text"}
+                  {summaryInfo.ocr_used ? "Scanned Order Copy" : "Digital Order PDF"}
                 </p>
               </div>
-              <div className="rounded border border-[#E2E8F0] bg-[#F8FAFC] p-2">
-                <span className="text-[#64748B]">RAG Chunks</span>
-                <p className="mt-0.5 font-semibold tabular-nums text-[#0F172A]">
-                  {telemetry.chunks_retrieved} / {telemetry.total_chunks}
+              <div className="rounded border border-[#E2E8F0] bg-[#F8FAFC] p-2.5">
+                <span className="text-[11px] text-[#64748B]">Pages Processed</span>
+                <p className="mt-0.5 font-mono font-semibold tabular-nums text-[#0F172A]">
+                  {summaryInfo.total_pages}
                 </p>
               </div>
-              <div className="rounded border border-[#E2E8F0] bg-[#F8FAFC] p-2">
-                <span className="text-[#64748B]">Latency</span>
-                <p className="mt-0.5 font-semibold tabular-nums text-[#0F172A]">
-                  {telemetry.duration_ms} ms
-                </p>
-              </div>
-              <div className="rounded border border-[#E2E8F0] bg-[#F8FAFC] p-2">
-                <span className="text-[#64748B]">LLM Provider</span>
-                <p className="mt-0.5 truncate font-semibold text-[#0F172A]">
-                  {telemetry.provider}
+              <div className="rounded border border-[#E2E8F0] bg-[#F8FAFC] p-2.5">
+                <span className="text-[11px] text-[#64748B]">Queue Status</span>
+                <p className="mt-0.5 font-semibold text-[#B45309]">
+                  Pending Nodal Scrutiny
                 </p>
               </div>
             </div>

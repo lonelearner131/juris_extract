@@ -1,5 +1,6 @@
 import { GoogleGenAI, Type } from "@google/genai";
 import { z } from "zod";
+import { DEPARTMENTS } from "@/lib/departments";
 
 export const GEMINI_MODEL = "gemini-3.5-flash";
 
@@ -50,11 +51,14 @@ export const ActionPlanSchema = z.object({
 
 export type ExtractedActionPlan = z.infer<typeof ActionPlanSchema>;
 
+const CANONICAL_DEPT_NAMES = DEPARTMENTS.map((d) => d.name).join(", ");
+
 const SYSTEM_INSTRUCTION = [
-  "You are an expert Indian Legal AI Assistant working for government nodal officers.",
-  "Read extracts from court judgments tagged with [Page N] markers and output strict, factual action plans.",
+  "You are an expert Legal Compliance Assistant working for Government of Karnataka nodal officers.",
+  "Read extracts from court judgments (High Court of Karnataka, Supreme Court, or Tribunals) tagged with [Page N] markers and output strict, factual action plans.",
   "Extract the case_title, date_of_order, parties_involved, a brief 2-sentence case_summary, and all compliance action_items.",
   "Categorize each action carefully into Compliance, Appeal Consideration, Policy Review, or Other.",
+  `For responsible_department, map to one of the standard Karnataka Government departments when applicable (${CANONICAL_DEPT_NAMES}), or output the exact department/authority named in the judgment if it is a different department.`,
   "CRITICAL: For every action item, copy verbatim_source_quote word-for-word from the retrieved text without paraphrasing,",
   "and provide the exact integer page_number from its enclosing [Page N] marker.",
 ].join(" ");

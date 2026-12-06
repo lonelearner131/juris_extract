@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { getServerSession } from "@/lib/auth";
 import { ensureSchema, getPool } from "@/lib/db";
 import { getBackendApiUrl, proxyToBackend } from "@/lib/proxy";
 
@@ -7,6 +8,17 @@ export const runtime = "nodejs";
 const ALLOWED_STATUSES = new Set(["pending_review", "verified", "rejected", "all"]);
 
 export async function GET(req: NextRequest) {
+  const user = await getServerSession();
+  if (!user) {
+    return NextResponse.json({ error: "Authentication required." }, { status: 401 });
+  }
+  if (user.role !== "nodal") {
+    return NextResponse.json(
+      { error: "Only State Nodal Officers can inspect the scrutiny queue." },
+      { status: 403 },
+    );
+  }
+
   const statusParam = req.nextUrl.searchParams.get("status") || "all";
   const status = ALLOWED_STATUSES.has(statusParam) ? statusParam : "all";
 

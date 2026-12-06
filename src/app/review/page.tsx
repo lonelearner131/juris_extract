@@ -10,10 +10,10 @@ import type { CaseRecord } from "@/lib/types";
 type TabStatus = "pending_review" | "verified" | "rejected" | "all";
 
 const TABS: Array<{ key: TabStatus; label: string }> = [
-  { key: "pending_review", label: "Pending Review" },
-  { key: "verified", label: "Verified" },
+  { key: "pending_review", label: "Pending Scrutiny" },
+  { key: "verified", label: "Verified & Published" },
   { key: "rejected", label: "Rejected" },
-  { key: "all", label: "All Cases" },
+  { key: "all", label: "All Orders" },
 ];
 
 export default function ReviewQueuePage() {
@@ -30,11 +30,11 @@ export default function ReviewQueuePage() {
       const res = await fetch(`/api/cases?status=${status}`, { cache: "no-store" });
       const data = await res.json();
       if (!res.ok || data.status === "error") {
-        throw new Error(data.error || "Failed to load cases.");
+        throw new Error(data.error || "Failed to load orders.");
       }
       setCases(data.cases || []);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load queue.");
+      setError(err instanceof Error ? err.message : "Failed to load scrutiny queue.");
     } finally {
       setLoading(false);
     }
@@ -59,24 +59,24 @@ export default function ReviewQueuePage() {
   };
 
   return (
-    <AppShell breadcrumb="HITL Verification Queue">
-      <div className="mx-auto max-w-6xl px-6 py-6">
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#E2E8F0] pb-4">
+    <AppShell breadcrumb="Nodal Officer Scrutiny Queue">
+      <div className="mx-auto max-w-[1440px] px-4 py-6 lg:px-6">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#D0D7DE] pb-4">
           <div>
-            <h1 className="text-xl font-semibold text-[#0F172A]">
-              HITL Verification Queue
+            <h1 className="text-xl font-bold text-[#0B3D91]">
+              Nodal Officer Scrutiny &amp; Verification Queue
             </h1>
             <p className="mt-1 text-xs text-[#475569]">
-              Audit AI-extracted action items side-by-side with the PDF Source Highlight
-              Engine before publishing to the Executive Dashboard.
+              Verify extracted directives side-by-side with the certified court order PDF and route
+              assignments to the appropriate Karnataka State Department.
             </p>
           </div>
           <Link
             href="/upload"
-            className="inline-flex items-center gap-2 rounded bg-[#F38020] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#D96B10]"
+            className="inline-flex items-center gap-2 rounded bg-[#0B3D91] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#072A66]"
           >
             <FileUp className="h-4 w-4" strokeWidth={1.75} />
-            Upload New Judgment
+            Upload Court Order
           </Link>
         </div>
 
@@ -89,10 +89,10 @@ export default function ReviewQueuePage() {
                 key={tab.key}
                 type="button"
                 onClick={() => setActiveTab(tab.key)}
-                className={`rounded border px-3 py-1.5 text-xs font-medium transition-colors ${
+                className={`rounded border px-3 py-1.5 text-xs font-semibold transition-colors ${
                   active
-                    ? "border-[#F38020] bg-[#FFF7ED] text-[#0F172A]"
-                    : "border-[#E2E8F0] bg-white text-[#475569] hover:border-[#CBD5E1]"
+                    ? "border-[#0B3D91] bg-[#EFF6FF] text-[#0B3D91]"
+                    : "border-[#D0D7DE] bg-white text-[#475569] hover:border-[#94A3B8]"
                 }`}
               >
                 {tab.label}
@@ -102,22 +102,22 @@ export default function ReviewQueuePage() {
         </div>
 
         {error && (
-          <div className="mt-4 rounded border border-[#FECACA] bg-[#FEF2F2] p-3 text-xs text-[#DC2626]">
+          <div className="mt-4 rounded border border-[#FECACA] bg-[#FEF2F2] p-3 text-xs text-[#B91C1C]">
             {error}
           </div>
         )}
 
         {/* Queue Table */}
-        <div className="mt-4 overflow-hidden rounded-md border border-[#E2E8F0] bg-white">
+        <div className="mt-4 overflow-hidden rounded-md border border-[#D0D7DE] bg-white">
           <div className="overflow-x-auto">
             <table className="w-full border-collapse text-left text-xs">
-              <thead className="border-b border-[#E2E8F0] bg-[#F8FAFC] text-[11px] font-semibold uppercase tracking-wide text-[#475569]">
+              <thead className="border-b border-[#D0D7DE] bg-[#F8FAFC] text-[11px] font-bold uppercase tracking-wide text-[#334155]">
                 <tr>
-                  <th className="px-4 py-2.5">Case Title / Source PDF</th>
+                  <th className="px-4 py-2.5">Case Title / Order Document</th>
                   <th className="px-4 py-2.5">Order Date</th>
                   <th className="px-4 py-2.5">Directives</th>
-                  <th className="px-4 py-2.5">Pipeline Telemetry</th>
-                  <th className="px-4 py-2.5">Status</th>
+                  <th className="px-4 py-2.5">Document Format</th>
+                  <th className="px-4 py-2.5">Scrutiny Status</th>
                   <th className="px-4 py-2.5 text-right">Actions</th>
                 </tr>
               </thead>
@@ -125,7 +125,7 @@ export default function ReviewQueuePage() {
                 {loading && (
                   <tr>
                     <td colSpan={6} className="px-4 py-10 text-center text-[#64748B]">
-                      <Loader2 className="mx-auto h-5 w-5 animate-spin text-[#F38020]" />
+                      <Loader2 className="mx-auto h-5 w-5 animate-spin text-[#0B3D91]" />
                     </td>
                   </tr>
                 )}
@@ -134,9 +134,9 @@ export default function ReviewQueuePage() {
                   <tr>
                     <td
                       colSpan={6}
-                      className="px-4 py-10 text-center font-mono text-xs text-[#64748B]"
+                      className="px-4 py-10 text-center text-xs text-[#64748B]"
                     >
-                      No cases found in status &ldquo;{activeTab}&rdquo;.
+                      No court orders found in this category.
                     </td>
                   </tr>
                 )}
@@ -158,10 +158,8 @@ export default function ReviewQueuePage() {
                       <td className="px-4 py-3 font-mono tabular-nums text-[#0F172A]">
                         {c.item_count ?? 0}
                       </td>
-                      <td className="px-4 py-3 font-mono text-[11px] text-[#64748B]">
-                        <span>{c.ocr_used ? "OCR" : "Digital"}</span>
-                        {c.processing_ms ? ` · ${c.processing_ms}ms` : ""}
-                        {c.llm_provider ? ` · ${c.llm_provider}` : ""}
+                      <td className="px-4 py-3 text-[11px] text-[#475569]">
+                        {c.ocr_used ? "Scanned Order Copy" : "Digital Order PDF"}
                       </td>
                       <td className="px-4 py-3">
                         <CaseStatusBadge status={c.status} />
@@ -170,9 +168,9 @@ export default function ReviewQueuePage() {
                         <div className="inline-flex items-center gap-2">
                           <Link
                             href={`/review/${encodeURIComponent(c.id)}`}
-                            className="inline-flex items-center gap-1 rounded border border-[#CBD5E1] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#0F172A] hover:border-[#F38020] hover:text-[#C2410C]"
+                            className="inline-flex items-center gap-1 rounded border border-[#0B3D91] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#0B3D91] hover:bg-[#EFF6FF]"
                           >
-                            Review
+                            Scrutinize
                             <ArrowRight className="h-3.5 w-3.5" strokeWidth={1.75} />
                           </Link>
                           <button
@@ -180,7 +178,7 @@ export default function ReviewQueuePage() {
                             disabled={deletingId === c.id}
                             onClick={() => handleDelete(c.id)}
                             aria-label={`Delete ${c.filename}`}
-                            className="rounded border border-[#E2E8F0] p-1.5 text-[#64748B] hover:border-[#FECACA] hover:bg-[#FEF2F2] hover:text-[#DC2626] disabled:opacity-40"
+                            className="rounded border border-[#E2E8F0] p-1.5 text-[#64748B] hover:border-[#FECACA] hover:bg-[#FEF2F2] hover:text-[#B91C1C] disabled:opacity-40"
                           >
                             <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
                           </button>

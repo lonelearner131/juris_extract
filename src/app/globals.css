@@ -1,33 +1,50 @@
 @import "tailwindcss";
 
 :root {
-  --cf-bg-page: #ffffff;
-  --cf-bg-workspace: #f8fafc;
-  --cf-surface: #ffffff;
-  --cf-border: #e2e8f0;
-  --cf-border-hover: #cbd5e1;
-  --cf-ink-primary: #0f172a;
-  --cf-ink-secondary: #475569;
-  --cf-ink-muted: #64748b;
-  --cf-orange: #f38020;
-  --cf-orange-hover: #d96b10;
-  --cf-orange-tint: #fff7ed;
-  --cf-orange-border: #fdba74;
-  --cf-blue: #0051c3;
-  --cf-verified-ink: #059669;
-  --cf-verified-bg: #ecfdf5;
-  --cf-pending-ink: #d97706;
-  --cf-pending-bg: #fffbeb;
-  --cf-danger-ink: #dc2626;
-  --cf-danger-bg: #fef2f2;
+  --gov-bg-page: #ffffff;
+  --gov-bg-workspace: #f4f6f9;
+  --gov-surface: #ffffff;
+  --gov-border: #d0d7de;
+  --gov-border-hover: #94a3b8;
+  --gov-ink-primary: #0f172a;
+  --gov-ink-secondary: #334155;
+  --gov-ink-muted: #64748b;
+  --gov-navy: #0b3d91;
+  --gov-navy-dark: #072a66;
+  --gov-navy-tint: #eff6ff;
+  --gov-kar-gold: #eab308;
+  --gov-kar-red: #b91c1c;
+  --gov-saffron: #d97706;
+  --gov-green: #15803d;
+  --gov-green-bg: #ecfdf5;
+  --gov-pending-ink: #b45309;
+  --gov-pending-bg: #fffbeb;
+  --gov-danger-ink: #b91c1c;
+  --gov-danger-bg: #fef2f2;
+}
+
+html.gov-font-sm {
+  font-size: 14px;
+}
+
+html.gov-font-md {
+  font-size: 16px;
+}
+
+html.gov-font-lg {
+  font-size: 18px;
+}
+
+html.gov-high-contrast body {
+  filter: contrast(1.12);
 }
 
 @layer base {
   html,
   body {
-    background-color: var(--cf-bg-workspace);
-    color: var(--cf-ink-primary);
-    font-family: var(--font-inter), system-ui, -apple-system, sans-serif;
+    background-color: var(--gov-bg-workspace);
+    color: var(--gov-ink-primary);
+    font-family: var(--font-noto), var(--font-inter), system-ui, -apple-system, sans-serif;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
@@ -36,7 +53,7 @@
   h2,
   h3,
   h4 {
-    letter-spacing: -0.02em;
+    letter-spacing: -0.015em;
   }
 
   code,
@@ -50,26 +67,19 @@
   font-variant-numeric: tabular-nums;
 }
 
-.cf-arch-grid {
-  background-image:
-    linear-gradient(to right, rgba(226, 232, 240, 0.55) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(226, 232, 240, 0.55) 1px, transparent 1px);
-  background-size: 32px 32px;
+.gov-kar-ribbon {
+  height: 4px;
+  background: linear-gradient(
+    90deg,
+    #eab308 0%,
+    #eab308 50%,
+    #b91c1c 50%,
+    #b91c1c 100%
+  );
 }
 
-.cf-card {
-  background-color: var(--cf-surface);
-  border: 1px solid var(--cf-border);
+.gov-card {
+  background-color: var(--gov-surface);
+  border: 1px solid var(--gov-border);
   border-radius: 6px;
-}
-
-.cf-card-interactive {
-  background-color: var(--cf-surface);
-  border: 1px solid var(--cf-border);
-  border-radius: 6px;
-  transition: border-color 140ms ease;
-}
-
-.cf-card-interactive:hover {
-  border-color: var(--cf-border-hover);
 }

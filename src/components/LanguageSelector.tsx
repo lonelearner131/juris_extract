@@ -16,8 +16,8 @@ export function LanguageSelector({
   disabled = false,
 }: LanguageSelectorProps) {
   return (
-    <div className="inline-flex items-center gap-2 rounded border border-[#E2E8F0] bg-white px-2.5 py-1.5 text-xs text-[#0F172A] focus-within:border-[#0051C3]">
-      <Languages className="h-4 w-4 shrink-0 text-[#64748B]" strokeWidth={1.75} />
+    <div className="inline-flex items-center gap-2 rounded border border-[#D0D7DE] bg-white px-2.5 py-1.5 text-xs text-[#0F172A] focus-within:border-[#0B3D91]">
+      <Languages className="h-4 w-4 shrink-0 text-[#0B3D91]" strokeWidth={1.75} />
       <label htmlFor="scheduled-lang-select" className="sr-only">
         Target Scheduled Language
       </label>

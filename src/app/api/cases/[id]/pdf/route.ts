@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { getServerSession } from "@/lib/auth";
 import { ensureSchema, getPool } from "@/lib/db";
 import { getBackendApiUrl, proxyToBackend } from "@/lib/proxy";
 
@@ -8,6 +9,11 @@ export async function GET(
   _req: NextRequest,
   context: { params: Promise<{ id: string }> },
 ) {
+  const user = await getServerSession();
+  if (!user) {
+    return NextResponse.json({ error: "Authentication required." }, { status: 401 });
+  }
+
   const { id } = await context.params;
   if (getBackendApiUrl()) {
     const upstream = await proxyToBackend(`/cases/${encodeURIComponent(id)}/pdf`, {

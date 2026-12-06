@@ -1,0 +1,238 @@
+{
+  "nodalOfficers": [
+    {
+      "id": "state-nodal-1",
+      "username": "nodal.officer@karnataka.gov.in",
+      "password": "KarNodal@2026",
+      "officerName": "Shri A. K. Kulkarni, IAS",
+      "designation": "State Nodal Officer, Judicial Compliance Cell",
+      "office": "Department of Law, Justice & Human Rights, Vidhana Soudha, Bengaluru"
+    }
+  ],
+  "departments": [
+    {
+      "id": "home",
+      "name": "Home Department",
+      "fullName": "Home Department (Police, Prisons & Law & Order)",
+      "shortCode": "HOME",
+      "aliases": [
+        "home department",
+        "home",
+        "police",
+        "director general of police",
+        "dgp",
+        "igp",
+        "superintendent of police",
+        "commissioner of police",
+        "prisons",
+        "cyber crime",
+        "cid",
+        "fire and emergency"
+      ],
+      "officerName": "Smt. Rohini Deshpande, IPS",
+      "designation": "Principal Secretary / Nodal Liaison, Home Dept.",
+      "username": "dept.home@karnataka.gov.in",
+      "password": "KarDept@2026"
+    },
+    {
+      "id": "revenue",
+      "name": "Revenue Department",
+      "fullName": "Revenue Department (Land Records, Muzrai & Disaster Management)",
+      "shortCode": "REV",
+      "aliases": [
+        "revenue",
+        "land revenue",
+        "land records",
+        "deputy commissioner",
+        "tahsildar",
+        "tehsildar",
+        "assistant commissioner",
+        "bhoomi",
+        "land acquisition",
+        "muzrai",
+        "survey settlement",
+        "kiadb"
+      ],
+      "officerName": "Shri Raghavendra Rao, IAS",
+      "designation": "Commissioner, Survey Settlement & Land Records",
+      "username": "dept.revenue@karnataka.gov.in",
+      "password": "KarDept@2026"
+    },
+    {
+      "id": "pwd",
+      "name": "Public Works Department",
+      "fullName": "Public Works Department (PWD, Highways & State Buildings)",
+      "shortCode": "PWD",
+      "aliases": [
+        "public works",
+        "pwd",
+        "highways",
+        "state highways",
+        "chief engineer",
+        "executive engineer",
+        "roads and buildings",
+        "infrastructure"
+      ],
+      "officerName": "Shri M. S. Shivakumar",
+      "designation": "Chief Engineer (C&B), Public Works Dept.",
+      "username": "dept.pwd@karnataka.gov.in",
+      "password": "KarDept@2026"
+    },
+    {
+      "id": "health",
+      "name": "Health & Family Welfare Department",
+      "fullName": "Department of Health, Family Welfare & Medical Education",
+      "shortCode": "HFW",
+      "aliases": [
+        "health",
+        "family welfare",
+        "medical education",
+        "district health officer",
+        "dho",
+        "hospital",
+        "ayush",
+        "drug control",
+        "food safety"
+      ],
+      "officerName": "Dr. Kavitha Hegde",
+      "designation": "Director, Health & Family Welfare Services",
+      "username": "dept.health@karnataka.gov.in",
+      "password": "KarDept@2026"
+    },
+    {
+      "id": "education",
+      "name": "Education Department",
+      "fullName": "Department of School Education, Literacy & Higher Education",
+      "shortCode": "EDU",
+      "aliases": [
+        "education",
+        "school education",
+        "higher education",
+        "ddpi",
+        "block education officer",
+        "public instruction",
+        "collegiate education",
+        "pre-university",
+        "pue",
+        "university",
+        "technical education"
+      ],
+      "officerName": "Smt. B. N. Sumalatha, IAS",
+      "designation": "Commissioner for Public Instruction",
+      "username": "dept.education@karnataka.gov.in",
+      "password": "KarDept@2026"
+    },
+    {
+      "id": "forest",
+      "name": "Forest, Ecology & Environment",
+      "fullName": "Department of Forest, Ecology & Environment",
+      "shortCode": "FEE",
+      "aliases": [
+        "forest",
+        "ecology",
+        "environment",
+        "kspcb",
+        "pollution control",
+        "conservator of forests",
+        "pccf",
+        "wildlife",
+        "wetland",
+        "lake development"
+      ],
+      "officerName": "Shri Vijayendra Gowda, IFS",
+      "designation": "Principal Chief Conservator of Forests (Nodal)",
+      "username": "dept.forest@karnataka.gov.in",
+      "password": "KarDept@2026"
+    },
+    {
+      "id": "urban",
+      "name": "Urban Development Department",
+      "fullName": "Urban Development Department (BBMP, BDA & Municipal Administration)",
+      "shortCode": "UDD",
+      "aliases": [
+        "urban development",
+        "bbmp",
+        "bruhat bengaluru",
+        "bda",
+        "bangalore development authority",
+        "municipal",
+        "corporation",
+        "town planning",
+        "bwssb",
+        "kuwsdb",
+        "smart city",
+        "city corporation"
+      ],
+      "officerName": "Shri Pradeep Patil, IAS",
+      "designation": "Director of Municipal Administration",
+      "username": "dept.urban@karnataka.gov.in",
+      "password": "KarDept@2026"
+    },
+    {
+      "id": "finance",
+      "name": "Finance & Commercial Taxes",
+      "fullName": "Finance, Treasury & Commercial Taxes Department",
+      "shortCode": "FIN",
+      "aliases": [
+        "finance",
+        "commercial taxes",
+        "treasury",
+        "excise",
+        "stamps and registration",
+        "gst",
+        "accounts",
+        "pension",
+        "sub-registrar"
+      ],
+      "officerName": "Shri S. N. Kulkarni",
+      "designation": "Commissioner of Commercial Taxes (Legal)",
+      "username": "dept.finance@karnataka.gov.in",
+      "password": "KarDept@2026"
+    },
+    {
+      "id": "dpar",
+      "name": "Personnel & Admin Reforms (DPAR)",
+      "fullName": "Department of Personnel & Administrative Reforms (DPAR)",
+      "shortCode": "DPAR",
+      "aliases": [
+        "dpar",
+        "personnel",
+        "administrative reforms",
+        "service matters",
+        "kpsc",
+        "disciplinary",
+        "vigilance",
+        "lokayukta",
+        "e-governance",
+        "chief secretary"
+      ],
+      "officerName": "Smt. Anitha Bhat, IAS",
+      "designation": "Additional Secretary, DPAR (Service & Legal)",
+      "username": "dept.dpar@karnataka.gov.in",
+      "password": "KarDept@2026"
+    },
+    {
+      "id": "welfare",
+      "name": "Social Welfare & WCD",
+      "fullName": "Social Welfare, Women & Child Development Department",
+      "shortCode": "SWD",
+      "aliases": [
+        "social welfare",
+        "women and child",
+        "wcd",
+        "backward classes",
+        "minorities",
+        "sc/st",
+        "scheduled caste",
+        "scheduled tribe",
+        "tribal welfare",
+        "anganwadi",
+        "empowerment of differently abled"
+      ],
+      "officerName": "Shri Manjunath Swamy, IAS",
+      "designation": "Director, Social Welfare & Empowerment",
+      "username": "dept.welfare@karnataka.gov.in",
+      "password": "KarDept@2026"
+    }
+  ]
+}

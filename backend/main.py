@@ -1,5 +1,6 @@
 from contextlib import asynccontextmanager
 import hashlib
+import json
 import os
 import re
 import time
@@ -60,6 +61,51 @@ def make_cache_key(item_id: Optional[int], target_language: str, text: str) -> s
     text_hash = hashlib.sha256(text.encode("utf-8")).hexdigest()[:24]
     prefix = str(item_id) if item_id is not None else "raw"
     return f"{prefix}:{target_language}:{text_hash}"
+
+
+def load_departments_registry() -> List[Dict[str, Any]]:
+    candidates = [
+        os.path.join(os.path.dirname(__file__), "..", "src", "config", "departments.json"),
+        os.path.join(os.path.dirname(__file__), "departments.json"),
+    ]
+    for path in candidates:
+        if os.path.exists(path):
+            try:
+                with open(path, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                    return data.get("departments", [])
+            except Exception:
+                return []
+    return []
+
+
+def resolve_department_id(raw_department: Optional[str]) -> str:
+    raw = (raw_department or "").strip().lower()
+    if not raw or raw in ("unspecified", "other"):
+        return "unassigned"
+    depts = load_departments_registry()
+    for dept in depts:
+        if raw in (
+            str(dept.get("id", "")).lower(),
+            str(dept.get("name", "")).lower(),
+            str(dept.get("fullName", "")).lower(),
+            str(dept.get("shortCode", "")).lower(),
+        ):
+            return str(dept["id"])
+    for dept in depts:
+        name_lower = str(dept.get("name", "")).lower()
+        if name_lower and name_lower in raw:
+            return str(dept["id"])
+        for alias in dept.get("aliases", []):
+            clean_alias = str(alias).strip().lower()
+            if not clean_alias:
+                continue
+            if len(clean_alias) <= 4:
+                if re.search(rf"\b{re.escape(clean_alias)}\b", raw, re.IGNORECASE):
+                    return str(dept["id"])
+            elif clean_alias in raw:
+                return str(dept["id"])
+    return "unassigned"
 
 
 @app.post("/upload-judgment/")
@@ -125,20 +171,23 @@ async def upload_judgment(file: UploadFile = File(...)):
                 )
 
                 for item in action_plan.action_items:
+                    dept_id = resolve_department_id(item.responsible_department)
                     cursor.execute(
                         """
                         INSERT INTO action_items (
-                            case_id, action_type, compliance_action, responsible_department,
+                            case_id, action_type, compliance_action, responsible_department, department_id,
                             timeline_days, confidence_score, verbatim_source_quote, page_number, status
-                        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'pending_review')
-                        RETURNING id, case_id, action_type, compliance_action, responsible_department,
-                                  timeline_days, confidence_score, verbatim_source_quote, page_number, status
+                        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, 'pending_review')
+                        RETURNING id, case_id, action_type, compliance_action, responsible_department, department_id,
+                                  timeline_days, confidence_score, verbatim_source_quote, page_number, status,
+                                  execution_status, department_remarks, compliance_updated_at
                         """,
                         (
                             case_id,
                             item.action_type,
                             item.compliance_action,
                             item.responsible_department,
+                            dept_id,
                             item.timeline_days,
                             item.confidence_score,
                             item.verbatim_source_quote,
@@ -227,8 +276,9 @@ def get_case(case_id: str):
             cursor.execute(
                 """
                 SELECT
-                    id, case_id, action_type, compliance_action, responsible_department,
-                    timeline_days, confidence_score, verbatim_source_quote, page_number, status, updated_at
+                    id, case_id, action_type, compliance_action, responsible_department, department_id,
+                    timeline_days, confidence_score, verbatim_source_quote, page_number, status,
+                    execution_status, department_remarks, compliance_updated_at, verified_by, updated_at
                 FROM action_items
                 WHERE case_id = %s
                 ORDER BY page_number ASC, id ASC
@@ -319,6 +369,7 @@ class VerifyCaseMetadata(BaseModel):
 
 class VerifyPayload(BaseModel):
     action: Literal["verify", "reject"] = "verify"
+    verified_by: Optional[str] = None
     metadata: Optional[VerifyCaseMetadata] = None
     final_items: List[Dict[str, Any]] = []
 
@@ -364,22 +415,31 @@ async def verify_case(case_id: str, payload: VerifyPayload):
                 for item in payload.final_items:
                     page_num = int(item.get("page_number") or 1)
                     conf = int(item.get("confidence_score") if item.get("confidence_score") is not None else 100)
+                    raw_dept = item.get("responsible_department") or "Unspecified"
+                    dept_id = item.get("department_id")
+                    if not dept_id or dept_id == "auto":
+                        dept_id = resolve_department_id(raw_dept)
                     cursor.execute(
                         """
                         INSERT INTO action_items (
-                            case_id, action_type, compliance_action, responsible_department,
-                            timeline_days, confidence_score, verbatim_source_quote, page_number, status, updated_at
-                        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'verified', NOW())
+                            case_id, action_type, compliance_action, responsible_department, department_id,
+                            timeline_days, confidence_score, verbatim_source_quote, page_number, status,
+                            execution_status, department_remarks, verified_by, updated_at
+                        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, 'verified', %s, %s, %s, NOW())
                         """,
                         (
                             case_id,
                             item.get("action_type") or "Compliance",
                             item.get("compliance_action") or "",
-                            item.get("responsible_department") or "Unspecified",
+                            raw_dept,
+                            dept_id,
                             item.get("timeline_days") or "Statutory Period",
                             max(0, min(100, conf)),
                             item.get("verbatim_source_quote") or "",
                             max(1, page_num),
+                            item.get("execution_status") or "Pending Action",
+                            item.get("department_remarks") or "",
+                            payload.verified_by or "nodal.officer@karnataka.gov.in",
                         ),
                     )
         conn.commit()
@@ -402,7 +462,9 @@ def get_dashboard_data():
                 """
                 SELECT
                     a.id, a.case_id, a.action_type, a.compliance_action, a.responsible_department,
-                    a.timeline_days, a.confidence_score, a.verbatim_source_quote, a.page_number,
+                    a.department_id, a.timeline_days, a.confidence_score, a.verbatim_source_quote,
+                    a.page_number, a.status, a.execution_status, a.department_remarks,
+                    a.compliance_updated_at, a.verified_by,
                     c.filename, c.case_title, c.date_of_order, c.parties_involved, c.verified_at
                 FROM action_items a
                 JOIN cases c ON a.case_id = c.id
@@ -425,6 +487,76 @@ def get_dashboard_data():
                 "verified_items_count": len(items),
             },
         }
+    finally:
+        conn.close()
+
+
+class ComplianceUpdatePayload(BaseModel):
+    execution_status: Literal[
+        "Pending Action",
+        "In Progress",
+        "Complied",
+        "Appeal Initiated",
+    ]
+    department_remarks: str = ""
+    actor_role: Optional[str] = None
+    actor_department_id: Optional[str] = None
+
+
+@app.patch("/api/directives/{item_id}/compliance")
+def update_directive_compliance(item_id: int, payload: ComplianceUpdatePayload):
+    conn = get_db_connection()
+    try:
+        with get_dict_cursor(conn) as cursor:
+            cursor.execute(
+                "SELECT id, department_id, responsible_department, status FROM action_items WHERE id = %s",
+                (item_id,),
+            )
+            row = cursor.fetchone()
+            if not row:
+                raise HTTPException(status_code=404, detail="Directive not found.")
+            if row["status"] != "verified":
+                raise HTTPException(
+                    status_code=400,
+                    detail="Only verified directives can have departmental compliance updated.",
+                )
+
+            effective_dept = row.get("department_id")
+            if not effective_dept or effective_dept == "unassigned":
+                effective_dept = resolve_department_id(row.get("responsible_department"))
+
+            if (
+                payload.actor_role == "department"
+                and payload.actor_department_id
+                and effective_dept != payload.actor_department_id
+            ):
+                raise HTTPException(
+                    status_code=403,
+                    detail="You can only update directives assigned to your department.",
+                )
+
+            cursor.execute(
+                """
+                UPDATE action_items
+                SET
+                    execution_status = %s,
+                    department_remarks = %s,
+                    department_id = COALESCE(NULLIF(department_id, 'unassigned'), %s),
+                    compliance_updated_at = NOW(),
+                    updated_at = NOW()
+                WHERE id = %s
+                RETURNING id, execution_status, department_remarks, compliance_updated_at, department_id
+                """,
+                (
+                    payload.execution_status,
+                    payload.department_remarks.strip(),
+                    effective_dept,
+                    item_id,
+                ),
+            )
+            updated = dict(cursor.fetchone())
+        conn.commit()
+        return {"status": "success", "directive": updated}
     finally:
         conn.close()
 

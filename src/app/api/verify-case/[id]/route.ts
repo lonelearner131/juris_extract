@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { getServerSession } from "@/lib/auth";
 import { ensureSchema, getPool } from "@/lib/db";
+import { resolveDepartmentId } from "@/lib/departments";
 import { getBackendApiUrl, proxyToBackend } from "@/lib/proxy";
 
 export const runtime = "nodejs";
@@ -9,10 +11,15 @@ const VerifyItemSchema = z.object({
   action_type: z.string().default("Compliance"),
   compliance_action: z.string().default(""),
   responsible_department: z.string().default("Unspecified"),
+  department_id: z.string().nullable().optional(),
   timeline_days: z.string().default("Statutory Period"),
   confidence_score: z.coerce.number().int().min(0).max(100).default(100),
   verbatim_source_quote: z.string().default(""),
   page_number: z.coerce.number().int().min(1).default(1),
+  execution_status: z
+    .enum(["Pending Action", "In Progress", "Complied", "Appeal Initiated"])
+    .optional(),
+  department_remarks: z.string().nullable().optional(),
 });
 
 const VerifyPayloadSchema = z.object({
@@ -32,14 +39,29 @@ export async function POST(
   req: NextRequest,
   context: { params: Promise<{ id: string }> },
 ) {
+  const user = await getServerSession();
+  if (!user) {
+    return NextResponse.json({ error: "Authentication required." }, { status: 401 });
+  }
+  if (user.role !== "nodal") {
+    return NextResponse.json(
+      { error: "Only State Nodal Officers can verify or reject orders." },
+      { status: 403 },
+    );
+  }
+
   const { id } = await context.params;
   const rawBody = await req.json();
 
   if (getBackendApiUrl()) {
+    const payloadWithVerifier = {
+      ...rawBody,
+      verified_by: user.username,
+    };
     const upstream = await proxyToBackend(`/verify-case/${encodeURIComponent(id)}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(rawBody),
+      body: JSON.stringify(payloadWithVerifier),
     });
     const text = await upstream.text();
     return new NextResponse(text, {
@@ -91,22 +113,31 @@ export async function POST(
 
       if (targetStatus === "verified") {
         for (const item of payload.final_items) {
+          const deptId =
+            item.department_id && item.department_id !== "auto"
+              ? item.department_id
+              : resolveDepartmentId(item.responsible_department);
           await client.query(
             `
             INSERT INTO action_items (
-              case_id, action_type, compliance_action, responsible_department,
-              timeline_days, confidence_score, verbatim_source_quote, page_number, status, updated_at
-            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'verified', NOW())
+              case_id, action_type, compliance_action, responsible_department, department_id,
+              timeline_days, confidence_score, verbatim_source_quote, page_number, status,
+              execution_status, department_remarks, verified_by, updated_at
+            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'verified', $10, $11, $12, NOW())
             `,
             [
               id,
               item.action_type,
               item.compliance_action,
               item.responsible_department,
+              deptId,
               item.timeline_days,
               item.confidence_score,
               item.verbatim_source_quote,
               item.page_number,
+              item.execution_status || "Pending Action",
+              item.department_remarks || "",
+              user.username,
             ],
           );
         }

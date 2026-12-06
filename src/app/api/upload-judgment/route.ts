@@ -1,7 +1,9 @@
 import crypto from "node:crypto";
 import { put } from "@vercel/blob";
 import { NextRequest, NextResponse } from "next/server";
+import { getServerSession } from "@/lib/auth";
 import { ensureSchema, getPool } from "@/lib/db";
+import { resolveDepartmentId } from "@/lib/departments";
 import { extractActionPlanServerless } from "@/lib/llm-extractor";
 import { extractPagesFromPdfBuffer } from "@/lib/pdf-processor";
 import { getBackendApiUrl, proxyToBackend } from "@/lib/proxy";
@@ -19,6 +21,17 @@ function sanitizeFilename(filename: string): string {
 }
 
 export async function POST(req: NextRequest) {
+  const user = await getServerSession();
+  if (!user) {
+    return NextResponse.json({ error: "Authentication required." }, { status: 401 });
+  }
+  if (user.role !== "nodal") {
+    return NextResponse.json(
+      { error: "Only State Nodal Officers can upload court orders." },
+      { status: 403 },
+    );
+  }
+
   const backendUrl = getBackendApiUrl();
   if (backendUrl) {
     const formData = await req.formData();
@@ -123,20 +136,23 @@ export async function POST(req: NextRequest) {
       );
 
       for (const item of plan.action_items) {
+        const deptId = resolveDepartmentId(item.responsible_department);
         const res = await client.query(
           `
           INSERT INTO action_items (
-            case_id, action_type, compliance_action, responsible_department,
+            case_id, action_type, compliance_action, responsible_department, department_id,
             timeline_days, confidence_score, verbatim_source_quote, page_number, status
-          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'pending_review')
-          RETURNING id, case_id, action_type, compliance_action, responsible_department,
-                    timeline_days, confidence_score, verbatim_source_quote, page_number, status
+          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'pending_review')
+          RETURNING id, case_id, action_type, compliance_action, responsible_department, department_id,
+                    timeline_days, confidence_score, verbatim_source_quote, page_number, status,
+                    execution_status, department_remarks, compliance_updated_at
           `,
           [
             caseId,
             item.action_type,
             item.compliance_action,
             item.responsible_department,
+            deptId,
             item.timeline_days,
             item.confidence_score,
             item.verbatim_source_quote,
