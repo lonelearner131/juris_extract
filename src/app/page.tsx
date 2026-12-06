@@ -49,7 +49,7 @@ const PIPELINE_STAGES = [
     engine: "Google Gemini (gemini-3.5-flash)",
     summary:
       "Enforces strict JSON schema extraction for case metadata, categorized action items, confidence scores (0–100), and word-for-word verbatim quotes.",
-    guarantee: "Strict schema validation via Gemini 3.5 Flash.",
+    guarantee: "Strict schema validation via Gemini 3.5 Flash lite.",
   },
   {
     id: "hitl",

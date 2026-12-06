@@ -16,7 +16,7 @@ const PIPELINE_STEPS = [
   "Upload & PDF Validation",
   "Digital / Visual OCR Extraction",
   "Multi-Query RAG Chunk Retrieval",
-  "Structured LLM Extraction (Gemini 3.5 Flash)",
+  "Structured LLM Extraction (Gemini 3.5 Flash lite)",
   "Queued for HITL Verification",
 ];
 

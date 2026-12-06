@@ -20,12 +20,12 @@
 +-----------------------------------------------------------------------------+
         |                                                     |
         v (FastAPI Mode)                                      v (Vercel Serverless)
-+-------------------------------+                     +-------------------------------+
-| 1. PyMuPDF + Tesseract OCR    |                     | 1. unpdf + Gemini Vision OCR  |
-| 2. ChromaDB (200w / 30 ovlp)  |                     | 2. TF-IDF / Cosine 3-Query RAG|
-| 3. Structured LLM             |                     | 3. Structured LLM             |
-|    (Google Gemini 3.5 Flash)  |                     |    (Google Gemini 3.5 Flash)  |
-+-------------------------------+                     +-------------------------------+
++----------------------------------+                     +----------------------------------+
+| 1. PyMuPDF + Tesseract OCR       |                     | 1. unpdf + Gemini Vision OCR     |
+| 2. ChromaDB (200w / 30 ovlp)     |                     | 2. TF-IDF / Cosine 3-Query RAG   |
+| 3. Structured LLM                |                     | 3. Structured LLM                |
+|    (Google Gemini 3.5 Flash lite)|                     |    (Google Gemini 3.5 Flash lite)|
++----------------------------------+                     +----------------------------------+
         |                                                     |
         +--------------------------+--------------------------+
                                    v

@@ -58,7 +58,7 @@ SYSTEM_PROMPT = (
 
 
 def extract_action_plan_with_meta(retrieved_context: str) -> Tuple[ActionPlan, str]:
-    """Structured extraction using Google Gemini 3.5 Flash."""
+    """Structured extraction using Google Gemini 3.5 Flash lite."""
     api_key = os.getenv("GEMINI_API_KEY")
     if not api_key:
         raise RuntimeError("GEMINI_API_KEY is not configured.")
