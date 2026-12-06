@@ -14,44 +14,6 @@
 
 ---
 
-## Scalable Department Registry & Demo Credentials
-
-All Nodal Officer and Karnataka Department accounts, aliases, and demo credentials live in a single JSON registry: [`src/config/departments.json`](src/config/departments.json).
-
-### Included Demo Credentials
-
-| Role / Code | Department / Office | Demo User ID | Password |
-| :--- | :--- | :--- | :--- |
-| **NODAL** | State Nodal Officer (Judicial Compliance Cell) | `nodal.officer@karnataka.gov.in` | `KarNodal@2026` |
-| `HOME` | Home Department (Police, Prisons & Law & Order) | `dept.home@karnataka.gov.in` | `KarDept@2026` |
-| `REV` | Revenue Department (Land Records, Muzrai & Disaster Mgmt) | `dept.revenue@karnataka.gov.in` | `KarDept@2026` |
-| `PWD` | Public Works Department (PWD) | `dept.pwd@karnataka.gov.in` | `KarDept@2026` |
-| `HFW` | Health & Family Welfare Department | `dept.health@karnataka.gov.in` | `KarDept@2026` |
-| `EDU` | Education Department (School & Higher Education) | `dept.education@karnataka.gov.in` | `KarDept@2026` |
-| `FEE` | Forest, Ecology & Environment Department | `dept.forest@karnataka.gov.in` | `KarDept@2026` |
-| `UDD` | Urban Development Department (BBMP / BDA / Municipal) | `dept.urban@karnataka.gov.in` | `KarDept@2026` |
-| `FIN` | Finance & Commercial Taxes Department | `dept.finance@karnataka.gov.in` | `KarDept@2026` |
-| `DPAR` | Personnel & Admin Reforms (DPAR) | `dept.dpar@karnataka.gov.in` | `KarDept@2026` |
-| `SWD` | Social Welfare & WCD Department | `dept.welfare@karnataka.gov.in` | `KarDept@2026` |
-
-### Adding a New Department Encountered in a Judgment
-
-To onboard a new department, append one entry to the `departments` array in [`src/config/departments.json`](src/config/departments.json):
-
-```json
-{
-  "id": "transport",
-  "name": "Transport & Road Safety Department",
-  "fullName": "Transport & Road Safety Department",
-  "shortCode": "TRANS",
-  "aliases": ["transport", "rto", "ksrtc", "bmtc", "motor vehicles"],
-  "officerName": "Shri R. K. Verma, IAS",
-  "designation": "Commissioner for Transport & Road Safety",
-  "username": "dept.transport@karnataka.gov.in",
-  "password": "KarDept@2026"
-}
-```
-
 The login selector, demo credentials table, Nodal Officer department matrix, automatic judgment routing (`resolveDepartmentId`), and scoped `/department` dashboard all pick up new entries automatically—no database migration or extra page files required.
 
 ---
